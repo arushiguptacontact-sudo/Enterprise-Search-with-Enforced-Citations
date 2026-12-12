@@ -1,0 +1,46 @@
+[project]
+name = "enterprise-search"
+version = "0.1.0"
+description = "Enterprise search with hybrid retrieval, reranking and enforced citations"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "qdrant-client>=1.12",
+    "fastembed>=0.4",
+    "openai>=1.55",
+    "anthropic>=0.40",
+    "cohere>=5.11",
+    "tiktoken>=0.8",
+    "httpx>=0.27",
+    "tenacity>=9.0",
+    "orjson>=3.10",
+    "openinference-instrumentation-openai>=0.1",
+    "openinference-instrumentation-anthropic>=0.1",
+    "arize-otel>=0.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/es"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]  # formatter owns line length; long f-strings are fine
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
