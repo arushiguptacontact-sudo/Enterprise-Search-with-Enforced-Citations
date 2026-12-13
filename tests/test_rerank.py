@@ -51,3 +51,36 @@ def test_falls_back_to_fused_order_on_error(monkeypatch):
     out, st = rr.rerank_hits("q", hits(5), top_n=3, model="cohere:x")
     assert [h.doc_id for h in out] == ["d0", "d1", "d2"]
     assert st["fallback"] and "TimeoutError" in st["error"]
+
+
+def test_llm_reranker_routes_and_falls_back(monkeypatch, tmp_path):
+    from es.retrieval import llm_rerank as L
+
+    L._cache.cache_clear()
+
+    class Boom:
+        def __getattr__(self, name):
+            raise ConnectionError("api down")
+
+    monkeypatch.setattr(L, "chat_client", lambda: Boom())
+    out, info = rr.rerank_hits("q", hits(5), top_n=3, model="llm:some/model")
+    assert [h.doc_id for h in out] == ["d0", "d1", "d2"] and info["fallback"]
+    L._cache.cache_clear()
+
+
+def test_llm_reranker_orders_by_returned_ids(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from es.retrieval import llm_rerank as L
+
+    L._cache.cache_clear()
+    reply = NS(
+        choices=[NS(message=NS(content='{"ranked_ids": [4, 2, 99, 4]}'))],
+        usage=NS(model_extra={"cost": 0.001}),
+    )
+    client = NS(chat=NS(completions=NS(create=lambda **k: reply)))
+    monkeypatch.setattr(L, "chat_client", lambda: client)
+    out, info = rr.rerank_hits("q", hits(5), top_n=4, model="llm:some/model")
+    # picked ids first (invalid 99 and duplicate 4 ignored), then the rest in fused order
+    assert [h.doc_id for h in out] == ["d3", "d1", "d0", "d2"] and info["n_ranked"] == 2
+    L._cache.cache_clear()

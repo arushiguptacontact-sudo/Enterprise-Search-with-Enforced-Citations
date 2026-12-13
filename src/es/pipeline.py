@@ -39,6 +39,7 @@ class AskResult:
             "dropped_claims": a.dropped,
             "attempts": a.attempts,
             "cost_usd": round(a.cost_usd, 6),
+            "rerank_cost_usd": round(self.rerank.get("cost_usd", 0.0), 6),
             "tokens": a.tokens,
             "timings_ms": {k: round(v, 1) for k, v in self.timings_ms.items()},
             "rerank": self.rerank,
@@ -58,7 +59,7 @@ def ask(
     init_tracing()
     rerank = s.rerank if rerank is None else rerank
     top_k = top_k or s.rerank_top_n
-    candidates = candidates or s.prefetch_k
+    candidates = candidates or (s.rerank_pool if rerank else s.prefetch_k)
     t: dict[str, float] = {}
     t0 = time.perf_counter()
 

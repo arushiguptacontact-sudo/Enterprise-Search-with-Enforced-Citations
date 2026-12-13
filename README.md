@@ -2,7 +2,7 @@
 
 Question answering over a simulated company's internal data: **511,962 documents** across Slack, Gmail, Linear, Google Drive, HubSpot, Fireflies, GitHub, Jira and Confluence ([EnterpriseRAG-Bench](https://github.com/onyx-dot-app/EnterpriseRAG-Bench)). Every answer must cite the documents it came from. The system is built for company scale rather than as a generic RAG chatbot: source-aware chunking, hybrid dense + BM25 retrieval in Qdrant, reranking, Claude generation with validated citations, and an eval behind every design choice.
 
-> **Status:** the full corpus (1,447,487 chunks) is indexed, and citation-enforced answers work end to end. Next: reduce answers drawn from look-alike documents, then the API (Phase 7).
+> **Status:** the full corpus (1,447,487 chunks) is indexed, and citation-enforced answers work end to end. Next: reduce contradicted answers, then the API (Phase 7).
 
 ## Results so far (dev split, 94 questions with gold docs)
 
@@ -21,7 +21,7 @@ These are document-level metrics over 50 candidate chunks. Latency is Qdrant onl
 | No reranker | 0.639 | **0.750** |
 | bge-reranker-v2-m3 (local) | 0.723 | 0.756 |
 
-**Answer quality** (100 dev questions, 8 chunks, no reranker, Claude Sonnet 5.5, graded by Claude Opus 5.5):
+**Answer quality, first baseline** (100 dev questions, 8 chunks, no reranker, Claude Sonnet 5.5, graded by Claude Opus 5.5):
 
 | Metric | Value |
 |---|---:|
@@ -33,16 +33,13 @@ These are document-level metrics over 50 candidate chunks. Latency is Qdrant onl
 | Cites at least one gold doc, when it answers | 83.1% |
 | Generation cost per question | $0.025 |
 
-**8 vs 16 chunks** (the 76 questions graded at both sizes; rarer question types not yet graded at 16):
+**What changed answer quality** (same 100 dev questions; [ADR 005](docs/adr/005-reranking-vs-more-context.md), [ADR 007](docs/adr/007-llm-listwise-reranking.md)):
 
-| Metric | 8 chunks | 16 chunks |
-|---|---:|---:|
-| Fully correct | 31 | **36** |
-| At least partially correct | 47 | **52** |
-| Reference facts covered | 55.9% | **63.8%** |
-| Answered "not found" | 16 | **8** |
-| Contradicts the reference answer | **10** | 13 |
-| Generation cost per question | **$0.024** | $0.045 |
+| Setup | Fully correct | Contradicts reference | Said "not found" | Cost per question |
+|---|---:|---:|---:|---:|
+| 8 chunks, no rerank | 41.7% | 10.4% | 19 | $0.025 |
+| 16 chunks, no rerank (76 questions only) | +6.6 points vs 8 chunks | up | down | $0.045 |
+| **8 chunks + Claude Haiku rerank of top 100 (current default)** | **55.2%** | 14.6% | 7 | $0.031 |
 
 **Embedding comparison** (same candidate pools; see [ADR 003](docs/adr/003-embedding-model-and-dimensions.md)):
 
@@ -78,7 +75,8 @@ More detail in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | **Qwen3-Embedding-8B @ 1024** | $5.84 vs ~$80 for text-embedding-3-large on 584M tokens. OpenAI ranks about 8 points better on a pool test that favours it; deferred until reranking shows whether dense recall is the bottleneck | [ADR 003](docs/adr/003-embedding-model-and-dimensions.md) |
 | **float16 on disk + int8 in RAM, text in SQLite** | 1.45M × 3072 float32 = 18 GB wouldn't fit an 8 GB / ~15 GB-free laptop. The chosen layout is ~10 GB total. A WITHOUT ROWID docstore projected 7 GB; the rowid table is 1.9 GB | [ADR 004](docs/adr/004-index-storage-layout.md) |
 | **Hybrid with RRF** | +6.5 recall@20 over BM25 and +18 over dense. BM25 carries the codename-heavy queries this benchmark is built around | this README |
-| **16 chunks instead of a reranker** (proposed) | +11 points of gold-doc recall over 8 chunks. The best local reranker adds nothing on top at 16 chunks and takes ~25 s per query on CPU | [ADR 005](docs/adr/005-reranking-vs-more-context.md) |
+| **Claude Haiku listwise rerank** | Search finds the right document (96% in the top 200) but ranks it too low. Haiku reads 100 candidates and picks the best 8: fully correct answers 41.7% → 55.2% | [ADR 006](docs/adr/006-retrieval-tuning-and-the-ranking-gap.md), [ADR 007](docs/adr/007-llm-listwise-reranking.md) |
+| **16 chunks instead of a reranker** (superseded) | +11 points of gold-doc recall over 8 chunks. The best local reranker adds nothing on top at 16 chunks and takes ~25 s per query on CPU | [ADR 005](docs/adr/005-reranking-vs-more-context.md) |
 | **Synthesized ACLs** | Channel / mailbox / repo / space groups derived from source paths, filtered inside each Qdrant prefetch | [acl.py](src/es/ingest/acl.py) |
 
 ## Data issues found and handled
@@ -123,7 +121,8 @@ Every eval run records its config and git SHA in `results/*_runs.jsonl`.
 |---|---:|
 | Embedding the corpus (584M tokens, Qwen3 @ $0.01/1M) | $5.84 |
 | Embedding comparison (text-embedding-3-large on 9K pool chunks) | $0.54 |
-| Answer evals on dev at 8 and 16 chunks (answers + judge) | about $10 |
+| Answer evals on dev: 8 chunks, 16 chunks, Haiku rerank (answers + judge) | about $15 |
+| Retrieval rerank tests (Haiku, 100 and 150 candidates) | $0.48 |
 | Smoke tests, provider checks, query embeddings | < $0.10 |
 
 The spend guards (price ceiling per provider, measured `usage.cost`, budget stop, a single retry layer) were added after a key spending cap was hit. The investigation is in the project history.
@@ -134,7 +133,7 @@ The spend guards (price ceiling per provider, measured `usage.cost`, budget stop
 - [x] Phase 2: source-aware chunking
 - [x] Phase 3: embeddings, docstore, Qdrant index (full corpus)
 - [x] Phase 4: dense / BM25 / hybrid retrieval and retrieval evals
-- [x] Phase 5: reranking, two local models tested (Cohere Rerank 4.0 Pro untested, needs a key)
+- [x] Phase 5: reranking: Claude Haiku listwise rerank adopted (+13.5 points fully correct); local cross-encoders too slow; Cohere untested
 - [ ] Phase 6: generation with structured claims and citation enforcement (built and measured on dev; answer quality is below the PRD target)
 - [ ] Phase 7: FastAPI, Arize tracing, P95/P99 latency
 - [ ] Phase 8: parameter sweeps (HNSW, fusion, chunk size, header ablation), final test-set run

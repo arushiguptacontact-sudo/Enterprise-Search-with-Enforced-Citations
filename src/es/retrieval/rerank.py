@@ -111,6 +111,11 @@ def rerank_hits(
     top_n = top_n or s.rerank_top_n
     if not hits:
         return [], {"fallback": False}
+    if model.startswith("llm:"):  # listwise: one call orders the whole pool (ADR 007)
+        from es.retrieval.llm_rerank import llm_rerank
+
+        ranked, info = llm_rerank(query, hits, top_n=max(top_n, 16), model=model[4:])
+        return ranked[:top_n], info
     try:
         scores, stats = score(model, query, hits)
     except Exception as e:  # noqa: BLE001 - degrade, never fail the request

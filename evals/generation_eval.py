@@ -140,6 +140,8 @@ def score_row(q: Question, res: dict, grade: dict) -> dict:
         "attempts": res["attempts"],
         "dropped_claims": len(res["dropped_claims"]),
         "gen_cost_usd": res["cost_usd"],
+        "rerank_cost_usd": res.get("rerank_cost_usd", 0.0),
+        "rerank_fallback": bool(res["rerank"].get("fallback")),
         "timings_ms": res["timings_ms"],
         "answer": res["answer"],
         "judge_reason": grade.get("reason", ""),
@@ -206,7 +208,10 @@ def main() -> None:
     if a.resume:  # continue an interrupted run: keep its rows, file and spend
         out_path = Path(a.resume)
         rows = [json.loads(line) for line in out_path.read_text().splitlines() if line.strip()]
-        spent = sum(r["gen_cost_usd"] + r.get("judge_cost_usd", 0.0) for r in rows)
+        spent = sum(
+            r["gen_cost_usd"] + r.get("rerank_cost_usd", 0.0) + r.get("judge_cost_usd", 0.0)
+            for r in rows
+        )
         run_id = out_path.stem.removeprefix("generation_")
         print(f"resuming {out_path.name}: {len(rows)} done, ${spent:.3f} spent")
     done = {r["question_id"] for r in rows}
@@ -222,7 +227,7 @@ def main() -> None:
         grade, judge_cost = judge(q, res["answer"])
         row = score_row(q, res, grade)
         row["judge_cost_usd"] = judge_cost
-        spent += res["cost_usd"] + judge_cost
+        spent += res["cost_usd"] + res.get("rerank_cost_usd", 0.0) + judge_cost
         rows.append(row)
         with out_path.open("a") as f:
             f.write(json.dumps(row) + "\n")

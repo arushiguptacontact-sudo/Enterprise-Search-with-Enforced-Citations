@@ -79,9 +79,11 @@ class Settings(BaseSettings):
     retrieval_mode: Literal["dense", "sparse", "hybrid"] = "hybrid"
     fusion: Literal["rrf", "dbsf"] = "rrf"
     prefetch_k: int = 50
-    rerank: bool = False  # off until ADR 005 picks a reranker fast enough to serve
+    rerank: bool = True  # Claude Haiku listwise rerank of the top 100 (ADR 007)
     # "local:<fastembed cross-encoder>" (free, CPU) or "cohere:<model>" (API). See ADR 005.
-    reranker: str = "local:BAAI/bge-reranker-v2-m3-int8"
+    # "llm:<model>" (listwise, ADR 007), "local:<cross-encoder>" or "cohere:<model>"
+    reranker: str = "llm:anthropic/claude-haiku-5.5"
+    rerank_pool: int = 100  # fused candidates shown to the reranker
     rerank_model: str = "rerank-v4.0-pro"
     rerank_top_n: int = 8
 
