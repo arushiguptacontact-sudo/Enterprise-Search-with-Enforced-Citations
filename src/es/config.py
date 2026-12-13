@@ -89,6 +89,11 @@ class Settings(BaseSettings):
 
     # --- Generation ---
     gen_model: str = "claude-sonnet-5-5"
+    prompt_version: str = "v1"  # "v2": entity matching + coverage/missing (ADR 008)
+    # Context expansion: for the first N chunks, also send the chunk before and after from the
+    # same document, so details split across chunks arrive together. 0 = off.
+    expand_neighbors_top: int = 0
+    max_context_chunks: int = 14
     judge_model: str = "claude-opus-5-5"
     # Includes the model's reasoning tokens. 1024 truncated long multi-claim answers mid-JSON.
     gen_max_tokens: int = 4096

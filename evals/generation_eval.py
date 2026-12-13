@@ -197,9 +197,13 @@ def main() -> None:
     ap.add_argument("--budget", type=float, default=6.0, help="USD cap for gen + judge")
     ap.add_argument("--rerank", action=argparse.BooleanOptionalAction, default=None)
     ap.add_argument("--resume", default="", help="per-question jsonl from an interrupted run")
+    ap.add_argument("--ids", default="", help="comma-separated question ids (targeted re-runs)")
     a = ap.parse_args()
     s = get_settings()
     qs = load_split(a.split)
+    if a.ids:
+        want = set(a.ids.split(","))
+        qs = [q for q in qs if q.question_id in want]
     if a.limit:
         qs = qs[: a.limit]
     run_id = time.strftime("%Y%m%d-%H%M%S")
@@ -247,6 +251,10 @@ def main() -> None:
             "judge_model": s.judge_model,
             "rerank": s.rerank if a.rerank is None else a.rerank,
             "top_k": s.rerank_top_n,
+            "prompt_version": s.prompt_version,
+            "expand_neighbors_top": s.expand_neighbors_top,
+            "max_context_chunks": s.max_context_chunks,
+            "ids": a.ids or None,
         },
         "spent_usd": round(spent, 4),
         **summarize(rows),

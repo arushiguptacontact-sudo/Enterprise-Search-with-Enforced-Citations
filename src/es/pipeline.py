@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from es.config import get_settings
 from es.generation.answer import Answer, generate
 from es.generation.prompt import build_sources
+from es.retrieval.expand import expand_neighbors
 from es.retrieval.rerank import rerank_hits
 from es.retrieval.search import Hit, search
 from es.tracing import init_tracing, span
@@ -34,6 +35,8 @@ class AskResult:
             "question": self.question,
             "answer": a.text,
             "abstained": a.abstained,
+            "coverage": a.coverage,
+            "missing": a.missing,
             "error": a.error,
             "citations": [asdict(c) for c in a.citations],
             "dropped_claims": a.dropped,
@@ -84,6 +87,11 @@ def ask(
             t["rerank"] = (time.perf_counter() - t1) * 1000
         else:
             context = res.hits[:top_k]
+
+        if s.expand_neighbors_top:
+            t2 = time.perf_counter()
+            context = expand_neighbors(context, s.expand_neighbors_top, s.max_context_chunks)
+            t["expand"] = (time.perf_counter() - t2) * 1000
 
         with span("generate", kind="LLM", model=s.gen_model):
             answer = generate(question, build_sources(context))
