@@ -1,6 +1,6 @@
 # ADR 005: Reranking vs. sending more context
 
-- **Status:** proposed: no reranker, 16 chunks of context. Becomes accepted if the generation eval at 16 chunks confirms it.
+- **Status:** proposed: no reranker, 16 chunks of context. The generation eval supports it only partly, so the default stays at 8 chunks for now.
 - **Date:** 2026-12-13
 - **Phase:** 5
 
@@ -46,8 +46,24 @@ Send **16 chunks, no reranker**. It matches bge without adding about 25 s per qu
 
 Keep the reranker interface (`es.retrieval.rerank`), off by default.
 
+## Answer quality check
+The 76 dev questions graded at both sizes (the run stopped at its budget). Differences are paired, with 95% bootstrap intervals.
+
+| Metric | 8 chunks | 16 chunks | Difference |
+|---|---:|---:|---|
+| Fully correct | 31 | 36 | +6.6 points (0.0 to +14.5) |
+| Reference facts covered | 55.9% | 63.8% | +8.0 points (+2.0 to +14.6) |
+| Contradicts the reference | 10 | 13 | +3.9 points (−3.9 to +11.8) |
+| Answered "not found" | 16 | 8 | |
+| Generation cost per question | $0.024 | $0.045 | |
+
+More context gives more complete answers at almost twice the generation cost. It may also add wrong answers, though that difference is within noise.
+
+In 7 of the 13 contradicted answers, no gold document was in context at all: Claude answered from a look-alike document. The citation checks can't catch this, because the cited source really does say what the claim says. It is simply the wrong document.
+
+**Still missing:** completeness, conflicting-info, constrained, high-level, miscellaneous and unanswerable questions have not been graded at 16 chunks. The unanswerable ones matter most, since more look-alike text could make Claude answer when it shouldn't.
+
 ## Caveats
-- Recall only shows that the right document was present, not that the answer improved. More context can also add distractors, so the generation eval decides.
 - n = 94, and several question types have only 4–8 questions.
 - MiniLM was scored on a run that fetched 100 candidates per query, which changes the fused list slightly (no-reranker recall@10 was 0.690 there, against 0.680 here).
 - The bge p95 time is not reported: the laptop slept during the run.

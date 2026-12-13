@@ -2,7 +2,7 @@
 
 Question answering over a simulated company's internal data: **511,962 documents** across Slack, Gmail, Linear, Google Drive, HubSpot, Fireflies, GitHub, Jira and Confluence ([EnterpriseRAG-Bench](https://github.com/onyx-dot-app/EnterpriseRAG-Bench)). Every answer must cite the documents it came from. The system is built for company scale rather than as a generic RAG chatbot: source-aware chunking, hybrid dense + BM25 retrieval in Qdrant, reranking, Claude generation with validated citations, and an eval behind every design choice.
 
-> **Status:** the full corpus (1,447,487 chunks) is indexed, and citation-enforced answers work end to end. Next: confirm that sending 16 chunks instead of 8 improves answers, then the API (Phase 7).
+> **Status:** the full corpus (1,447,487 chunks) is indexed, and citation-enforced answers work end to end. Next: reduce answers drawn from look-alike documents, then the API (Phase 7).
 
 ## Results so far (dev split, 94 questions with gold docs)
 
@@ -21,7 +21,28 @@ These are document-level metrics over 50 candidate chunks. Latency is Qdrant onl
 | No reranker | 0.639 | **0.750** |
 | bge-reranker-v2-m3 (local) | 0.723 | 0.756 |
 
-**Answer quality:** being re-measured on 100 dev questions. The first run had a bug: long answers were cut off at the output limit and counted as "not found" on 14 questions, so its numbers are not reported here.
+**Answer quality** (100 dev questions, 8 chunks, no reranker, Claude Sonnet 5.5, graded by Claude Opus 5.5):
+
+| Metric | Value |
+|---|---:|
+| Fully correct (96 answerable questions) | 41.7% |
+| At least partially correct | 66.7% |
+| Reference facts covered | 59.9% |
+| Contradicts the reference answer | 10.4% |
+| Unanswerable questions handled correctly | 4 of 4 |
+| Cites at least one gold doc, when it answers | 83.1% |
+| Generation cost per question | $0.025 |
+
+**8 vs 16 chunks** (the 76 questions graded at both sizes; rarer question types not yet graded at 16):
+
+| Metric | 8 chunks | 16 chunks |
+|---|---:|---:|
+| Fully correct | 31 | **36** |
+| At least partially correct | 47 | **52** |
+| Reference facts covered | 55.9% | **63.8%** |
+| Answered "not found" | 16 | **8** |
+| Contradicts the reference answer | **10** | 13 |
+| Generation cost per question | **$0.024** | $0.045 |
 
 **Embedding comparison** (same candidate pools; see [ADR 003](docs/adr/003-embedding-model-and-dimensions.md)):
 
@@ -102,7 +123,7 @@ Every eval run records its config and git SHA in `results/*_runs.jsonl`.
 |---|---:|
 | Embedding the corpus (584M tokens, Qwen3 @ $0.01/1M) | $5.84 |
 | Embedding comparison (text-embedding-3-large on 9K pool chunks) | $0.54 |
-| Generation baseline on dev (answers + judge) | $3.32 |
+| Answer evals on dev at 8 and 16 chunks (answers + judge) | about $10 |
 | Smoke tests, provider checks, query embeddings | < $0.10 |
 
 The spend guards (price ceiling per provider, measured `usage.cost`, budget stop, a single retry layer) were added after a key spending cap was hit. The investigation is in the project history.
@@ -114,7 +135,7 @@ The spend guards (price ceiling per provider, measured `usage.cost`, budget stop
 - [x] Phase 3: embeddings, docstore, Qdrant index (full corpus)
 - [x] Phase 4: dense / BM25 / hybrid retrieval and retrieval evals
 - [x] Phase 5: reranking, two local models tested (Cohere Rerank 4.0 Pro untested, needs a key)
-- [ ] Phase 6: generation with structured claims and citation enforcement (built; dev eval at 8 and 16 chunks in progress)
+- [ ] Phase 6: generation with structured claims and citation enforcement (built and measured on dev; answer quality is below the PRD target)
 - [ ] Phase 7: FastAPI, Arize tracing, P95/P99 latency
 - [ ] Phase 8: parameter sweeps (HNSW, fusion, chunk size, header ablation), final test-set run
 - [ ] Phase 9: Cloud Run deploy, demo UI
