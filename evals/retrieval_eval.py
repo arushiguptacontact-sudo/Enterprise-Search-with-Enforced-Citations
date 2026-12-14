@@ -12,7 +12,6 @@ Query embeddings are cached in .cache/query_emb so re-runs and mode sweeps cost 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import statistics
@@ -57,15 +56,8 @@ def config_snapshot() -> dict:
 
 
 def cached_query_vector(q: str) -> list[float]:
-    s = get_settings()
-    d = s.cache_dir / "query_emb" / f"{s.embed_model.replace('/', '__')}-{s.embed_dims}"
-    d.mkdir(parents=True, exist_ok=True)
-    f = d / (hashlib.sha256(q.encode()).hexdigest()[:24] + ".json")
-    if f.exists():
-        return json.loads(f.read_text())
-    v = embed_query(q)
-    f.write_text(json.dumps(v))
-    return v
+    """Kept for the evals; caching now lives in embed_query itself."""
+    return embed_query(q)
 
 
 def run(split: str, modes: list[str], candidates: int, groups: list[str] | None) -> list[dict]:

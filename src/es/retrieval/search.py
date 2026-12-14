@@ -61,8 +61,11 @@ def sparse_query(text: str) -> models.SparseVector:
 
 def acl_filter(groups: list[str] | None) -> models.Filter | None:
     """None or ['*'] = admin (no filter). Otherwise doc must share a group with the caller.
-    'everyone' is always included so company-wide docs stay visible."""
-    if not groups or ADMIN in groups:
+    'everyone' is always included so company-wide docs stay visible.
+
+    An EMPTY list is not admin: it means "company-wide documents only". (`if not groups` used to
+    treat [] like None, which would have shown every document to a user with no groups.)"""
+    if groups is None or ADMIN in groups:
         return None
     return models.Filter(
         must=[

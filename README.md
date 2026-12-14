@@ -2,7 +2,7 @@
 
 Question answering over a simulated company's internal data: **511,962 documents** across Slack, Gmail, Linear, Google Drive, HubSpot, Fireflies, GitHub, Jira and Confluence ([EnterpriseRAG-Bench](https://github.com/onyx-dot-app/EnterpriseRAG-Bench)). Every answer must cite the documents it came from. The system is built for company scale rather than as a generic RAG chatbot: source-aware chunking, hybrid dense + BM25 retrieval in Qdrant, reranking, Claude generation with validated citations, and an eval behind every design choice.
 
-> **Status:** the full corpus (1,447,487 chunks) is indexed, and citation-enforced answers work end to end. Next: the API and proper latency measurements (Phase 7).
+> **Status:** the full corpus (1,447,487 chunks) is indexed, and citation-enforced answers work end to end. The API is built, with access control verified on the real index. Next: cut answer latency, then tuning and the final test-set run (Phase 8).
 
 ## Results so far (dev split, 94 questions with gold docs)
 
@@ -41,6 +41,15 @@ These are document-level metrics over 50 candidate chunks. Latency is Qdrant onl
 | 16 chunks, no rerank (76 questions only) | +6.6 points vs 8 chunks | up | down | $0.045 |
 | 8 chunks + Claude Haiku rerank of top 100 | 55.2% | 14.6% | 7 | $0.031 |
 | **+ stricter answer rules (v2) and neighbouring chunks (current default)** | **57.3%** | **9.4%** | 9 | $0.034 |
+
+**API, access control and latency** ([ADR 009](docs/adr/009-api-access-control-and-latency.md)):
+
+| Check | Result |
+|---|---|
+| Restricted documents returned, 3 test users × 100 questions × 50 results | **0** (each user is denied 63–86% of what admin sees) |
+| `/search` latency p50 / p95 / p99 (laptop, 4 concurrent) | 117 / 255 / 348 ms |
+| `/ask` latency p50 / p95 / p99 (50 unseen questions) | 8.8 / 23.4 / 31.4 s, **above the 6 s p95 target** |
+| `/ask` cost per question | $0.033 |
 
 **Embedding comparison** (same candidate pools; see [ADR 003](docs/adr/003-embedding-model-and-dimensions.md)):
 
@@ -110,10 +119,19 @@ scripts/qdrant.sh &                           # native Qdrant, localhost only, A
 python -m es.ingest.index
 ```
 
+Serve the API:
+```bash
+python -m es.api.auth add --user ana --groups "slack:eng-ml,user:ana"   # prints a key once
+uvicorn es.api.main:app --port 8000                                     # docs at /docs
+curl -s localhost:8000/ask -H "Authorization: Bearer <key>" -H 'content-type: application/json' -d '{"question": "..."}'
+```
+
 Evals:
 ```bash
 python -m evals.retrieval_eval --split dev --modes dense,sparse,hybrid
 python -m evals.embed_compare                 # ADR 003 pool comparison (~$0.55)
+python -m evals.acl_eval                      # access-leak check through the API (free)
+python -m evals.latency_eval --endpoint ask --split test --n 50 --key <key>   # ~$1.70
 ```
 
 Every eval run records its config and git SHA in `results/*_runs.jsonl`.
@@ -126,6 +144,7 @@ Every eval run records its config and git SHA in `results/*_runs.jsonl`.
 | Answer evals on dev: 8 chunks, 16 chunks, Haiku rerank (answers + judge) | about $15 |
 | Retrieval rerank tests (Haiku, 100 and 150 candidates) | $0.48 |
 | Contradiction fixes: 15-question tests + full dev run | $6.56 |
+| API smoke test and `/ask` latency test (50 questions) | $1.66 |
 | Smoke tests, provider checks, query embeddings | < $0.10 |
 
 The spend guards (price ceiling per provider, measured `usage.cost`, budget stop, a single retry layer) were added after a key spending cap was hit. The investigation is in the project history.
@@ -138,7 +157,7 @@ The spend guards (price ceiling per provider, measured `usage.cost`, budget stop
 - [x] Phase 4: dense / BM25 / hybrid retrieval and retrieval evals
 - [x] Phase 5: reranking: Claude Haiku listwise rerank adopted (+13.5 points fully correct); local cross-encoders too slow; Cohere untested
 - [ ] Phase 6: generation with structured claims and citation enforcement (built and measured on dev; answer quality is below the PRD target)
-- [ ] Phase 7: FastAPI, Arize tracing, P95/P99 latency
+- [x] Phase 7: FastAPI with API-key auth, rate limits, access-leak eval (0 leaks), P95/P99 latency (above target)
 - [ ] Phase 8: parameter sweeps (HNSW, fusion, chunk size, header ablation), final test-set run
 - [ ] Phase 9: Cloud Run deploy, demo UI
 

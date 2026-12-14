@@ -13,3 +13,4 @@ results/
 .qdrant-server/
 bin/
 .DS_Store
+api_keys.json

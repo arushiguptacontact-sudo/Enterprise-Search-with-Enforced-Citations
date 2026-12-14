@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     data_dir: Path = ROOT / "data"
     cache_dir: Path = ROOT / ".cache"
     results_dir: Path = ROOT / "results"
+    api_keys_file: Path = ROOT / "api_keys.json"  # hashes only; see es.api.auth
 
     # --- Qdrant: url wins; otherwise embedded local mode at qdrant_path ---
     qdrant_url: str = ""

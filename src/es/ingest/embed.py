@@ -19,10 +19,12 @@ import argparse
 import asyncio
 import base64
 import gzip
+import hashlib
 import io
 import json
 import time
 from collections.abc import Iterator
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -93,12 +95,47 @@ def _normalize(m: np.ndarray) -> np.ndarray:
 # ---------------------------------------------------------------- query time
 
 
-def embed_query(text: str) -> list[float]:
+QUERY_TIMEOUT_S = 15.0  # a user is waiting; bulk indexing keeps the 300 s client default
+
+
+def _query_cache_file(text: str) -> Path:
     s = get_settings()
-    r = embed_client().embeddings.create(
-        model=model_id(s.embed_model), input=[format_query(text)], **embed_kwargs()
+    d = s.cache_dir / "query_emb" / f"{s.embed_model.replace('/', '__')}-{s.embed_dims}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / (hashlib.sha256(text.encode()).hexdigest()[:24] + ".json")
+
+
+@lru_cache(maxsize=4096)
+def _embed_query_cached(text: str) -> tuple[float, ...]:
+    f = _query_cache_file(text)
+    if f.exists():
+        return tuple(json.loads(f.read_text()))
+    s = get_settings()
+
+    @retry(
+        retry=retry_if_exception_type(TRANSIENT),
+        wait=wait_random_exponential(min=0.5, max=4),
+        stop=stop_after_attempt(3),
+        reraise=True,
     )
-    return fit_dims(np.array([r.data[0].embedding], dtype=np.float32))[0].tolist()
+    def call():
+        return embed_client().embeddings.create(
+            model=model_id(s.embed_model),
+            input=[format_query(text)],
+            timeout=QUERY_TIMEOUT_S,
+            **embed_kwargs(),
+        )
+
+    v = fit_dims(np.array([call().data[0].embedding], dtype=np.float32))[0].tolist()
+    f.write_text(json.dumps(v))
+    return tuple(v)
+
+
+def embed_query(text: str) -> list[float]:
+    """Query embedding with a short timeout, retries on transient errors, and a cache
+    (in memory + on disk) so repeated questions skip the network. The cache is keyed by the
+    raw question; the query instruction and model are fixed per cache directory."""
+    return list(_embed_query_cached(text))
 
 
 async def aembed_query(text: str) -> list[float]:

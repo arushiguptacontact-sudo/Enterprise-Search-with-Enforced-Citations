@@ -119,3 +119,10 @@ def test_search_modes_and_acl(shard):
     assert search("token", mode="sparse", groups=["jira:support"], **kw).hits
     assert acl_filter(["*"]) is None and acl_filter(None) is None
     assert "everyone" in acl_filter(["slack:x"]).must[0].match.any
+
+
+def test_empty_groups_is_not_admin():
+    from es.retrieval.search import acl_filter
+
+    f = acl_filter([])
+    assert f is not None and f.must[0].match.any == ["everyone"]
