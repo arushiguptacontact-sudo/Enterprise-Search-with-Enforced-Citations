@@ -77,10 +77,13 @@ def create_collection(client: QdrantClient, name: str, recreate: bool) -> None:
         client.create_payload_index(name, field_name=field, field_schema=schema)
 
 
-def payload(c) -> dict:
-    """Citation metadata only. Chunk text lives in the docstore (es.ingest.docstore)."""
+def payload(c, with_text: bool = False) -> dict:
+    """Citation metadata; chunk text only with `with_text` (cloud, where there's no local
+    SQLite docstore; text is stored on disk in Qdrant and read with text_store="qdrant")."""
     p = c.model_dump(exclude={"n_tokens", "header", "display_text"}, exclude_none=True)
     p["chunk_id"] = c.chunk_id
+    if with_text:
+        p["text"] = c.display_text
     return p
 
 
@@ -91,6 +94,8 @@ def index_shard(
     strategy: str,
     sparse: SparseTextEmbedding,
     batch: int = 256,
+    with_text: bool = False,
+    wait: bool = False,
 ) -> int:
     chunks = list(read_shard(shard))
     vecs = np.load(npy_path(strategy, shard))
@@ -108,11 +113,11 @@ def index_shard(
                         indices=sp[i].indices.tolist(), values=sp[i].values.tolist()
                     ),
                 },
-                payload=payload(c),
+                payload=payload(c, with_text),
             )
             for i, c in enumerate(part)
         ]
-        client.upsert(name, points=points, wait=False)
+        client.upsert(name, points=points, wait=wait)
     return len(chunks)
 
 

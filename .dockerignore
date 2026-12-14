@@ -1,0 +1,21 @@
+# Only the API's source goes to Cloud Build. Data, caches, keys and local state stay local.
+.git
+.gitignore
+.github/
+.venv/
+.cache/
+.qdrant-server/
+.qdrant/
+bin/
+data/
+results/
+docs/
+evals/
+tests/
+scripts/
+.env
+.env.*
+!.env.example
+api_keys.json
+**/__pycache__/
+.DS_Store

@@ -19,15 +19,15 @@ jobs:
       - run: ruff format --check .
       - run: pytest -q
 
-  # Regression gate on a fixed smoke set. Enabled once the index and evals exist (Phase 8).
+  # Regression gate (evals/gate.py) on the 50-question smoke set: fails if served retrieval
+  # quality drops more than 2 points vs evals/baselines/smoke.json. It needs the index, so it
+  # stays off until Qdrant is hosted (Phase 9); run it locally with `python -m evals.gate`.
   eval-gate:
     if: false
     needs: lint-test
     runs-on: ubuntu-latest
     env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       ES_QDRANT_URL: ${{ secrets.QDRANT_URL }}
       ES_QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
     steps:
@@ -36,4 +36,4 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev]"
-      - run: python -m evals.run_matrix --split smoke --gate results/baseline_smoke.json --max-drop 0.02
+      - run: python -m evals.gate

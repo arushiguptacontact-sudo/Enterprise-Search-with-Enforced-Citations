@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     qdrant_api_key: str = ""
     qdrant_path: Path = ROOT / ".qdrant"
     collection: str = "erb_source_aware_1024"
+    # Where chunk text is read from at query time: the local SQLite docstore (default, ADR 004),
+    # or the "text" payload field in Qdrant (cloud: the container then holds no data files).
+    text_store: Literal["sqlite", "qdrant"] = "sqlite"
 
     # --- Chunking ---
     chunker: Literal["baseline", "source_aware"] = "source_aware"
@@ -72,7 +75,7 @@ class Settings(BaseSettings):
     # --- Index (HNSW / quantization) ---
     hnsw_m: int = 16
     hnsw_ef_construct: int = 128
-    hnsw_ef: int = 128
+    hnsw_ef: int = 512  # search-time; 99.4% agreement with exact top-50 at ~10 ms (ADR 010)
     quantization: Literal["none", "int8"] = "int8"
     vectors_on_disk: bool = True  # originals on disk (float16), int8 copies in RAM
 

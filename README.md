@@ -2,9 +2,25 @@
 
 Question answering over a simulated company's internal data: **511,962 documents** across Slack, Gmail, Linear, Google Drive, HubSpot, Fireflies, GitHub, Jira and Confluence ([EnterpriseRAG-Bench](https://github.com/onyx-dot-app/EnterpriseRAG-Bench)). Every answer must cite the documents it came from. The system is built for company scale rather than as a generic RAG chatbot: source-aware chunking, hybrid dense + BM25 retrieval in Qdrant, reranking, Claude generation with validated citations, and an eval behind every design choice.
 
-> **Status:** the full corpus (1,447,487 chunks) is indexed, and citation-enforced answers work end to end. The API is built, with access control verified on the real index. Next: cut answer latency, then tuning and the final test-set run (Phase 8).
+> **Status:** the full corpus is indexed, the API serves cited answers with access control verified, and the frozen system has been checked on held-out test questions. Deployment is next.
 
-## Results so far (dev split, 94 questions with gold docs)
+## Final result on held-out test questions
+
+47 of the 400 held-out test questions (stratified by type, seed 2026; the budget stopped the run 3 short). None were used for tuning. Full write-up: [ADR 010](docs/adr/010-tuning-gate-and-final-test.md).
+
+| Metric | Test (95% CI) | PRD target |
+|---|---|---|
+| Fully correct | **66.0%** (53–79%) | ≥ 80% |
+| At least partially correct | 78.7% (66–89%) | |
+| Contradicts the reference answer | 10.6% (2–21%) | as low as possible |
+| Cites at least one gold document | 89.1% | |
+| Restricted documents returned (access-leak eval) | **0** of 15,000 results | 0 |
+| `/ask` latency p50 / p95 (laptop) | 10.8 s / 32.9 s | p95 < 6 s |
+| Cost per answer (rerank + answer) | $0.039 | < $0.03 |
+
+Strongest on basic lookups (16 of 18 fully correct); weakest on project-related questions that need facts from several documents (0 of 4).
+
+## How we got there (dev split)
 
 | Retrieval | Recall@10 | Recall@20 | Precision@10 | MRR | Qdrant p95 |
 |---|---:|---:|---:|---:|---:|
@@ -88,6 +104,7 @@ More detail in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | **Claude Haiku listwise rerank** | Search finds the right document (96% in the top 200) but ranks it too low. Haiku reads 100 candidates and picks the best 8: fully correct answers 41.7% → 55.2% | [ADR 006](docs/adr/006-retrieval-tuning-and-the-ranking-gap.md), [ADR 007](docs/adr/007-llm-listwise-reranking.md) |
 | **16 chunks instead of a reranker** (superseded) | +11 points of gold-doc recall over 8 chunks. The best local reranker adds nothing on top at 16 chunks and takes ~25 s per query on CPU | [ADR 005](docs/adr/005-reranking-vs-more-context.md) |
 | **Stricter answer rules + neighbouring chunks** | Contradicted answers 14.6% → 9.4%, unanswerable questions 4/4 again, partially-correct-or-better 72.9% → 78.1% | [ADR 008](docs/adr/008-fewer-contradictions.md) |
+| **HNSW `ef` 128 → 512** | 99.4% agreement with exact search (was 95.2%) at ~10 ms | [ADR 010](docs/adr/010-tuning-gate-and-final-test.md) |
 | **Synthesized ACLs** | Channel / mailbox / repo / space groups derived from source paths, filtered inside each Qdrant prefetch | [acl.py](src/es/ingest/acl.py) |
 
 ## Data issues found and handled
@@ -126,11 +143,21 @@ uvicorn es.api.main:app --port 8000                                     # docs a
 curl -s localhost:8000/ask -H "Authorization: Bearer <key>" -H 'content-type: application/json' -d '{"question": "..."}'
 ```
 
+Deploy (Cloud Run + Qdrant Cloud; the container holds no data, chunk text lives in Qdrant):
+```bash
+# .env: ES_CLOUD_QDRANT_URL / ES_CLOUD_QDRANT_API_KEY for a Qdrant Cloud cluster (>= 4 GB RAM)
+python -m es.ingest.cloud_sync                # upload vectors + text from local caches (resumable, ~9 GB)
+python -m es.api.auth add --user you --groups "*"   # key(s) for callers; only hashes are stored
+scripts/deploy_cloudrun.sh <gcp-project-id> us-central1   # Secret Manager + Cloud Build + Cloud Run
+```
+
 Evals:
 ```bash
 python -m evals.retrieval_eval --split dev --modes dense,sparse,hybrid
 python -m evals.embed_compare                 # ADR 003 pool comparison (~$0.55)
 python -m evals.acl_eval                      # access-leak check through the API (free)
+python -m evals.ann_sweep                     # HNSW / quantization vs exact search (free)
+python -m evals.gate                          # regression gate on the smoke set (~free)
 python -m evals.latency_eval --endpoint ask --split test --n 50 --key <key>   # ~$1.70
 ```
 
@@ -145,21 +172,10 @@ Every eval run records its config and git SHA in `results/*_runs.jsonl`.
 | Retrieval rerank tests (Haiku, 100 and 150 candidates) | $0.48 |
 | Contradiction fixes: 15-question tests + full dev run | $6.56 |
 | API smoke test and `/ask` latency test (50 questions) | $1.66 |
+| Gate baseline + final held-out test run (47 questions) | $2.85 |
 | Smoke tests, provider checks, query embeddings | < $0.10 |
 
 The spend guards (price ceiling per provider, measured `usage.cost`, budget stop, a single retry layer) were added after a key spending cap was hit. The investigation is in the project history.
-
-## Roadmap
-- [x] Phase 0: scaffold, PRD, architecture, CI
-- [x] Phase 1: loaders for 9 sources, splits, corpus verification
-- [x] Phase 2: source-aware chunking
-- [x] Phase 3: embeddings, docstore, Qdrant index (full corpus)
-- [x] Phase 4: dense / BM25 / hybrid retrieval and retrieval evals
-- [x] Phase 5: reranking: Claude Haiku listwise rerank adopted (+13.5 points fully correct); local cross-encoders too slow; Cohere untested
-- [ ] Phase 6: generation with structured claims and citation enforcement (built and measured on dev; answer quality is below the PRD target)
-- [x] Phase 7: FastAPI with API-key auth, rate limits, access-leak eval (0 leaks), P95/P99 latency (above target)
-- [ ] Phase 8: parameter sweeps (HNSW, fusion, chunk size, header ablation), final test-set run
-- [ ] Phase 9: Cloud Run deploy, demo UI
 
 ## Docs
 - [PRD](docs/PRD.md): goals and target metrics

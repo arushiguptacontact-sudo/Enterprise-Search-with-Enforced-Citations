@@ -126,3 +126,35 @@ def test_empty_groups_is_not_admin():
 
     f = acl_filter([])
     assert f is not None and f.must[0].match.any == ["everyone"]
+
+
+def test_text_store_qdrant_reads_text_payload(shard, monkeypatch):
+    """Cloud mode: chunk text comes from the Qdrant payload instead of the SQLite docstore."""
+    from fastembed import SparseTextEmbedding
+
+    from es.ingest import docstore
+
+    path, chunks, _ = shard
+    client = QdrantClient(":memory:")
+    s = get_settings()
+    idx.create_collection(client, s.collection, recreate=True)
+    idx.index_shard(
+        client,
+        s.collection,
+        path,
+        "source_aware",
+        SparseTextEmbedding(s.sparse_model),
+        with_text=True,
+    )
+    monkeypatch.setattr(s, "text_store", "qdrant")
+    monkeypatch.setattr("es.qdrant.get_client", lambda: client)
+    got = docstore.get_texts([chunks[1].chunk_id, chunks[0].chunk_id])
+    assert got == {
+        chunks[1].chunk_id: chunks[1].display_text,
+        chunks[0].chunk_id: chunks[0].display_text,
+    }
+
+
+def test_metadata_only_payload_by_default(shard):
+    path, chunks, _ = shard
+    assert "text" not in idx.payload(chunks[0]) and idx.payload(chunks[0], True)["text"]

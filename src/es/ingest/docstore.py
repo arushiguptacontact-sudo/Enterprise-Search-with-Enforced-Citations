@@ -56,10 +56,24 @@ def _unpack(z: bytes) -> tuple[str, str]:
     return header, text
 
 
+def _texts_from_qdrant(chunk_ids: list[str]) -> dict[str, str]:
+    import uuid
+
+    from es.qdrant import get_client
+
+    s = get_settings()
+    ids = {str(uuid.uuid5(uuid.NAMESPACE_URL, c)): c for c in chunk_ids}
+    pts = get_client().retrieve(s.collection, ids=list(ids), with_payload=["text"])
+    return {ids[str(p.id)]: (p.payload or {}).get("text", "") for p in pts}
+
+
 def get_texts(chunk_ids: list[str], strategy: str | None = None) -> dict[str, str]:
-    """chunk_id -> display text (no header)."""
+    """chunk_id -> display text (no header). Reads the SQLite docstore locally, or the
+    Qdrant "text" payload when text_store="qdrant" (cloud)."""
     if not chunk_ids:
         return {}
+    if get_settings().text_store == "qdrant":
+        return _texts_from_qdrant(chunk_ids)
     con = _conn(str(docstore_path(strategy)))
     q = f"SELECT chunk_id, data_z FROM chunks WHERE chunk_id IN ({','.join('?' * len(chunk_ids))})"
     return {cid: _unpack(z)[1] for cid, z in con.execute(q, chunk_ids)}
