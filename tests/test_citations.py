@@ -168,3 +168,42 @@ def test_real_abstention_is_not_an_error(monkeypatch):
     A = _fake_client(monkeypatch, '{"abstained": true, "claims": []}', "stop")
     out = A.generate("limit?", S)
     assert out.abstained and out.error is None and out.attempts == 1
+
+
+def test_v2_coverage_partial_adds_caveat_and_none_abstains(monkeypatch):
+    from es.config import get_settings
+    from es.generation import answer as A
+
+    monkeypatch.setattr(get_settings(), "prompt_version", "v2")
+    outs = iter(
+        [
+            (
+                {
+                    "coverage": "partial",
+                    "missing": "The default values for each setting",
+                    "claims": [{"text": "max_file_size defaults to 10 MiB.", "source_ids": [1]}],
+                },
+                {"prompt_tokens": 1, "completion_tokens": 1, "cost_usd": 0.0},
+            ),
+            (
+                {"coverage": "none", "missing": "the BIOS profile", "claims": []},
+                {"prompt_tokens": 1, "completion_tokens": 1, "cost_usd": 0.0},
+            ),
+        ]
+    )
+    monkeypatch.setattr(A, "_call", lambda m: next(outs))
+    out = A.generate("q", S)
+    assert out.coverage == "partial" and not out.abstained
+    assert out.text.endswith(
+        "The documents I found don't cover the default values for each setting."
+    )
+    out2 = A.generate("q", S)
+    assert out2.abstained and out2.coverage == "none" and out2.citations == []
+
+
+def test_v2_prompt_and_schema_selected():
+    from es.generation.prompt import build_messages, prompt_parts
+
+    sys2, schema2 = prompt_parts("v2")
+    assert "exact thing" in sys2 and schema2["json_schema"]["name"] == "cited_answer_v2"
+    assert build_messages("q", S, version="v2")[0]["content"] == sys2

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from es.config import get_settings
 from es.generation.citations import Validation, validate
-from es.generation.prompt import ANSWER_SCHEMA, Source, build_messages
+from es.generation.prompt import Source, build_messages, prompt_parts
 from es.providers import chat_client, model_id
 
 ABSTAIN_TEXT = "I couldn't find this in the documents available to you."
@@ -47,6 +47,8 @@ class Answer:
     text: str
     citations: list[Citation]
     abstained: bool
+    coverage: str = "full"  # full | partial | none (v2 prompt); v1 maps abstained -> none
+    missing: str = ""
     claims: list[dict] = field(default_factory=list)  # validated claims with doc-level refs
     dropped: list[dict] = field(default_factory=list)  # claims removed by enforcement
     attempts: int = 0
@@ -64,7 +66,7 @@ def _call(messages: list[dict]) -> tuple[dict, dict]:
     r = chat_client().chat.completions.create(
         model=model_id(s.gen_model),
         messages=messages,
-        response_format=ANSWER_SCHEMA,
+        response_format=prompt_parts(s.prompt_version)[1],
         max_tokens=s.gen_max_tokens,
         temperature=0,
         extra_body=extra,
@@ -109,7 +111,7 @@ def generate(question: str, sources: list[Source]) -> Answer:
     for attempt in range(1, max_attempts + 1):
         ans.attempts = attempt
         try:
-            args, usage = _call(build_messages(question, sources, feedback))
+            args, usage = _call(build_messages(question, sources, feedback, s.prompt_version))
         except MalformedReply as e:
             _add_usage(ans, e.usage)
             feedback = f"- invalid response format: {e}"
@@ -117,6 +119,11 @@ def generate(question: str, sources: list[Source]) -> Answer:
             continue
         _add_usage(ans, usage)
         ans.raw.append({"attempt": attempt, "output": args})
+        ans.coverage = args.get("coverage") or ("none" if args.get("abstained") else "full")
+        ans.missing = (args.get("missing") or "").strip()
+        if ans.coverage == "none" and not args.get("claims"):
+            validation = Validation(checks=[])
+            break
         if args.get("abstained") and not args.get("claims"):
             validation = Validation(checks=[])
             break
@@ -170,5 +177,8 @@ def render(ans: Answer, validation: Validation, sources: list[Source]) -> Answer
         ans.text, ans.abstained, ans.citations = ABSTAIN_TEXT, True, []
         return ans
     ans.text = " ".join(parts)
+    if ans.coverage in ("partial", "none") and ans.missing:
+        gap = ans.missing.rstrip(". ")
+        ans.text += f" The documents I found don't cover {gap[:1].lower() + gap[1:]}."
     ans.citations = sorted(cites.values(), key=lambda x: x.n)
     return ans

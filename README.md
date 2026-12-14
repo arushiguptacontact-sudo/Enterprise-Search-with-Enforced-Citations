@@ -2,7 +2,7 @@
 
 Question answering over a simulated company's internal data: **511,962 documents** across Slack, Gmail, Linear, Google Drive, HubSpot, Fireflies, GitHub, Jira and Confluence ([EnterpriseRAG-Bench](https://github.com/onyx-dot-app/EnterpriseRAG-Bench)). Every answer must cite the documents it came from. The system is built for company scale rather than as a generic RAG chatbot: source-aware chunking, hybrid dense + BM25 retrieval in Qdrant, reranking, Claude generation with validated citations, and an eval behind every design choice.
 
-> **Status:** the full corpus (1,447,487 chunks) is indexed, and citation-enforced answers work end to end. Next: reduce contradicted answers, then the API (Phase 7).
+> **Status:** the full corpus (1,447,487 chunks) is indexed, and citation-enforced answers work end to end. Next: the API and proper latency measurements (Phase 7).
 
 ## Results so far (dev split, 94 questions with gold docs)
 
@@ -39,7 +39,8 @@ These are document-level metrics over 50 candidate chunks. Latency is Qdrant onl
 |---|---:|---:|---:|---:|
 | 8 chunks, no rerank | 41.7% | 10.4% | 19 | $0.025 |
 | 16 chunks, no rerank (76 questions only) | +6.6 points vs 8 chunks | up | down | $0.045 |
-| **8 chunks + Claude Haiku rerank of top 100 (current default)** | **55.2%** | 14.6% | 7 | $0.031 |
+| 8 chunks + Claude Haiku rerank of top 100 | 55.2% | 14.6% | 7 | $0.031 |
+| **+ stricter answer rules (v2) and neighbouring chunks (current default)** | **57.3%** | **9.4%** | 9 | $0.034 |
 
 **Embedding comparison** (same candidate pools; see [ADR 003](docs/adr/003-embedding-model-and-dimensions.md)):
 
@@ -77,6 +78,7 @@ More detail in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | **Hybrid with RRF** | +6.5 recall@20 over BM25 and +18 over dense. BM25 carries the codename-heavy queries this benchmark is built around | this README |
 | **Claude Haiku listwise rerank** | Search finds the right document (96% in the top 200) but ranks it too low. Haiku reads 100 candidates and picks the best 8: fully correct answers 41.7% → 55.2% | [ADR 006](docs/adr/006-retrieval-tuning-and-the-ranking-gap.md), [ADR 007](docs/adr/007-llm-listwise-reranking.md) |
 | **16 chunks instead of a reranker** (superseded) | +11 points of gold-doc recall over 8 chunks. The best local reranker adds nothing on top at 16 chunks and takes ~25 s per query on CPU | [ADR 005](docs/adr/005-reranking-vs-more-context.md) |
+| **Stricter answer rules + neighbouring chunks** | Contradicted answers 14.6% → 9.4%, unanswerable questions 4/4 again, partially-correct-or-better 72.9% → 78.1% | [ADR 008](docs/adr/008-fewer-contradictions.md) |
 | **Synthesized ACLs** | Channel / mailbox / repo / space groups derived from source paths, filtered inside each Qdrant prefetch | [acl.py](src/es/ingest/acl.py) |
 
 ## Data issues found and handled
@@ -123,6 +125,7 @@ Every eval run records its config and git SHA in `results/*_runs.jsonl`.
 | Embedding comparison (text-embedding-3-large on 9K pool chunks) | $0.54 |
 | Answer evals on dev: 8 chunks, 16 chunks, Haiku rerank (answers + judge) | about $15 |
 | Retrieval rerank tests (Haiku, 100 and 150 candidates) | $0.48 |
+| Contradiction fixes: 15-question tests + full dev run | $6.56 |
 | Smoke tests, provider checks, query embeddings | < $0.10 |
 
 The spend guards (price ceiling per provider, measured `usage.cost`, budget stop, a single retry layer) were added after a key spending cap was hit. The investigation is in the project history.
