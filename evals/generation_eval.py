@@ -208,8 +208,8 @@ def main() -> None:
     s = get_settings()
     qs = load_split(a.split)
     if a.ids:
-        want = set(a.ids.split(","))
-        qs = [q for q in qs if q.question_id in want]
+        by_id = {q.question_id: q for q in qs}  # keep the given order: it decides what a
+        qs = [by_id[i] for i in a.ids.split(",") if i in by_id]  # budget stop leaves out
     if a.limit:
         qs = qs[: a.limit]
     run_id = time.strftime("%Y%m%d-%H%M%S")

@@ -6,19 +6,22 @@ Question answering over a simulated company's internal data: **511,962 documents
 
 ## Final result on held-out test questions
 
-47 of the 400 held-out test questions (stratified by type, seed 2026; the budget stopped the run 3 short). None were used for tuning. Full write-up: [ADR 010](docs/adr/010-tuning-gate-and-final-test.md). This was measured before the latest improvements ([ADR 011](docs/adr/011-full-documents-and-protected-results.md), [ADR 012](docs/adr/012-reworded-searches.md)), which have only been checked on dev.
+50 test questions the system was never tuned on, run once with the final configuration. Details: [ADR 013](docs/adr/013-second-held-out-test.md).
 
-| Metric | Test (95% CI) | PRD target |
+| Metric | Result (95% CI) | Target |
 |---|---|---|
-| Fully correct | **66.0%** (53–79%) | ≥ 80% |
-| At least partially correct | 78.7% (66–89%) | |
-| Contradicts the reference answer | 10.6% (2–21%) | as low as possible |
-| Cites at least one gold document | 89.1% | |
-| Restricted documents returned (access-leak eval) | **0** of 15,000 results | 0 |
-| `/ask` latency p50 / p95 (laptop) | 10.8 s / 32.9 s | p95 < 6 s |
-| Cost per answer (rerank + answer) | $0.039 | < $0.03 |
+| **Fully correct** | **81%**, 39 of 48 answerable (69–92%) | ≥ 80% |
+| At least partially correct | 94% (85–100%) | |
+| Contradicts the reference answer | 2%, 1 of 48 (0–6%) | as low as possible |
+| Unanswerable questions handled correctly | 2 of 2 | |
+| Cites at least one gold document, when it answers | 100% | |
+| Restricted documents returned (access-leak eval, 15,000 results) | **0** | 0 |
+| Time per answer p50 / p95 (laptop) | 15.9 / 29.1 s | p95 < 6 s |
+| Cost per answer | $0.053 | < $0.03 |
 
-Strongest on basic lookups (16 of 18 fully correct); weakest on project-related questions that need facts from several documents (0 of 4).
+**How far to trust the 81%:** the sample is small, and the same setup scored 72% on the dev questions, so the true figure is probably in the 70s. An earlier version scored 66% on a different set of 47 test questions ([ADR 010](docs/adr/010-tuning-gate-and-final-test.md)).
+
+Strongest on basic lookups (17 of 18). Weakest on project-related questions that need many facts from several documents: 0 of 4 fully correct, though all were partly right.
 
 ## How we got there (dev split)
 
@@ -179,6 +182,7 @@ Every eval run records its config and git SHA in `results/*_runs.jsonl`.
 | Gate baseline + final held-out test run (47 questions) | $2.85 |
 | Full documents and protected results: rerank tests + dev run | about $9.40 |
 | Reworded searches: retrieval tests + 90 dev answers | about $7.40 |
+| Second held-out test (50 questions) | $3.54 |
 | Smoke tests, provider checks, query embeddings | < $0.10 |
 
 The spend guards (price ceiling per provider, measured `usage.cost`, budget stop, a single retry layer) were added after a key spending cap was hit. The investigation is in the project history.
