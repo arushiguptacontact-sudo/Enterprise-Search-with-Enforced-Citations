@@ -87,9 +87,15 @@ class Settings(BaseSettings):
     # "local:<fastembed cross-encoder>" (free, CPU) or "cohere:<model>" (API). See ADR 005.
     # "llm:<model>" (listwise, ADR 007), "local:<cross-encoder>" or "cohere:<model>"
     reranker: str = "llm:anthropic/claude-haiku-5.5"
+    # Also search three rewordings of the question written by Haiku (ADR 012). Needs reranking.
+    # For cheaper, faster answers: ES_REWRITE_QUERIES=false with ES_RERANK_TOP_N=8.
+    rewrite_queries: bool = True
     rerank_pool: int = 100  # fused candidates shown to the reranker
+    # Always send search's first N results, even if the reranker leaves them out. On dev, 2 gave
+    # +2.3 points of gold docs in context (3 better, 0 worse). See ADR 011.
+    rerank_keep_top: int = 2
     rerank_model: str = "rerank-v4.0-pro"
-    rerank_top_n: int = 8
+    rerank_top_n: int = 16  # chunks for the answer model; 16 keeps the documents rewording finds
 
     # --- Generation ---
     gen_model: str = "claude-sonnet-5-5"
@@ -97,6 +103,10 @@ class Settings(BaseSettings):
     # Context expansion: for the first N chunks, also send the chunk before and after from the
     # same document, so details split across chunks arrive together. 0 = off.
     expand_neighbors_top: int = 4
+    # Instead of neighbours, send the best N documents in full (up to max_chunks_per_doc each).
+    # When on, it replaces neighbour expansion (ADR 011). 0 = off.
+    expand_docs_top: int = 3
+    max_chunks_per_doc: int = 10
     max_context_chunks: int = 14
     judge_model: str = "claude-opus-5-5"
     # Includes the model's reasoning tokens. 1024 truncated long multi-claim answers mid-JSON.

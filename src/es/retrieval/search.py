@@ -8,6 +8,7 @@ prefetch, so restricted docs never enter the candidate pool (not filtered after 
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Literal
@@ -18,7 +19,7 @@ from qdrant_client import QdrantClient, models
 from es.config import get_settings
 from es.ingest.acl import ADMIN
 from es.ingest.docstore import get_texts
-from es.ingest.embed import embed_query
+from es.ingest.embed import embed_passage, embed_query
 from es.qdrant import get_client
 
 Mode = Literal["dense", "sparse", "hybrid"]
@@ -86,6 +87,27 @@ def _search_params() -> models.SearchParams:
     )
 
 
+def _both_ways(
+    dense: list[float], sparse: models.SparseVector, limit: int, flt: models.Filter | None
+) -> list[models.Prefetch]:
+    """Dense + BM25 for one wording. The access filter is on each, so nothing slips past it."""
+    return [
+        models.Prefetch(
+            query=dense, using="dense", limit=limit, filter=flt, params=_search_params()
+        ),
+        models.Prefetch(query=sparse, using="sparse", limit=limit, filter=flt),
+    ]
+
+
+def _embed_wording(item: tuple[str, str]) -> list[float] | None:
+    """None if embedding fails: a rewording is optional, so the search goes on without it."""
+    name, text = item
+    try:
+        return embed_passage(text) if name == "passage" else embed_query(text)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def search(
     query: str,
     mode: Mode | None = None,
@@ -95,7 +117,9 @@ def search(
     collection: str | None = None,
     with_text: bool = False,
     dense_vector: list[float] | None = None,
+    rewording: dict[str, str] | None = None,
 ) -> SearchResult:
+    """`rewording` (es.retrieval.rewrite) adds searches for other wordings, hybrid mode only."""
     s = get_settings()
     mode = mode or s.retrieval_mode
     limit = limit or s.prefetch_k
@@ -116,15 +140,21 @@ def search(
 
     t2 = time.perf_counter()
     if mode == "hybrid":
+        prefetch = _both_ways(dense, sparse, limit, flt)
+        if rewording:
+            # Listing the original twice gives it double weight in rank fusion (ADR 012).
+            prefetch = prefetch * 2
+            with ThreadPoolExecutor(len(rewording)) as ex:
+                vectors = list(ex.map(_embed_wording, rewording.items()))
+            t["embed_rewordings"] = (time.perf_counter() - t2) * 1000
+            t2 = time.perf_counter()
+            for text, vector in zip(rewording.values(), vectors, strict=True):
+                if vector is not None:
+                    prefetch += _both_ways(vector, sparse_query(text), limit, flt)
         fusion = models.Fusion.RRF if s.fusion == "rrf" else models.Fusion.DBSF
         res = client.query_points(
             collection,
-            prefetch=[
-                models.Prefetch(
-                    query=dense, using="dense", limit=limit, filter=flt, params=_search_params()
-                ),
-                models.Prefetch(query=sparse, using="sparse", limit=limit, filter=flt),
-            ],
+            prefetch=prefetch,
             query=models.FusionQuery(fusion=fusion),
             limit=limit,
             with_payload=True,

@@ -158,3 +158,25 @@ def test_text_store_qdrant_reads_text_payload(shard, monkeypatch):
 def test_metadata_only_payload_by_default(shard):
     path, chunks, _ = shard
     assert "text" not in idx.payload(chunks[0]) and idx.payload(chunks[0], True)["text"]
+
+
+def test_rewordings_add_results_but_never_bypass_access(shard, monkeypatch):
+    from fastembed import SparseTextEmbedding
+
+    from es.retrieval import search as S
+
+    path, _, vecs = shard
+    client = QdrantClient(":memory:")
+    idx.create_collection(client, "t", recreate=True)
+    idx.index_shard(client, "t", path, "source_aware", SparseTextEmbedding("Qdrant/bm25"))
+    monkeypatch.setattr(S, "embed_query", lambda q: vecs[1].tolist())
+
+    def down(text):
+        raise TimeoutError("embedding service down")
+
+    monkeypatch.setattr(S, "embed_passage", down)  # one failed wording must not break search
+    words = {"keywords": "token accounting cached prefix", "passage": "imagined text"}
+    kw = dict(client=client, collection="t", limit=3, dense_vector=vecs[0].tolist())
+    found = S.search("autoscaler", rewording=words, **kw)
+    assert {"dsid_0", "dsid_1"} <= set(found.doc_ids())
+    assert S.search("autoscaler", rewording=words, groups=["slack:random"], **kw).hits == []

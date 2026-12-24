@@ -6,7 +6,7 @@ Question answering over a simulated company's internal data: **511,962 documents
 
 ## Final result on held-out test questions
 
-47 of the 400 held-out test questions (stratified by type, seed 2026; the budget stopped the run 3 short). None were used for tuning. Full write-up: [ADR 010](docs/adr/010-tuning-gate-and-final-test.md).
+47 of the 400 held-out test questions (stratified by type, seed 2026; the budget stopped the run 3 short). None were used for tuning. Full write-up: [ADR 010](docs/adr/010-tuning-gate-and-final-test.md). This was measured before the latest improvements ([ADR 011](docs/adr/011-full-documents-and-protected-results.md), [ADR 012](docs/adr/012-reworded-searches.md)), which have only been checked on dev.
 
 | Metric | Test (95% CI) | PRD target |
 |---|---|---|
@@ -56,7 +56,9 @@ These are document-level metrics over 50 candidate chunks. Latency is Qdrant onl
 | 8 chunks, no rerank | 41.7% | 10.4% | 19 | $0.025 |
 | 16 chunks, no rerank (76 questions only) | +6.6 points vs 8 chunks | up | down | $0.045 |
 | 8 chunks + Claude Haiku rerank of top 100 | 55.2% | 14.6% | 7 | $0.031 |
-| **+ stricter answer rules (v2) and neighbouring chunks (current default)** | **57.3%** | **9.4%** | 9 | $0.034 |
+| + stricter answer rules (v2) and neighbouring chunks | 57.3% | 9.4% | 9 | $0.034 |
+| + best 3 documents in full, search's top 2 protected | 66.7% | 9.4% | 3 | $0.044 |
+| **+ searching reworded questions, 16 chunks (current default)** | **+3.5 points** on the 90 questions graded so far (68.6% → 72.1%) | 7, was 8 | 8, was 3 | $0.060 |
 
 **API, access control and latency** ([ADR 009](docs/adr/009-api-access-control-and-latency.md)):
 
@@ -104,6 +106,8 @@ More detail in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | **Claude Haiku listwise rerank** | Search finds the right document (96% in the top 200) but ranks it too low. Haiku reads 100 candidates and picks the best 8: fully correct answers 41.7% → 55.2% | [ADR 006](docs/adr/006-retrieval-tuning-and-the-ranking-gap.md), [ADR 007](docs/adr/007-llm-listwise-reranking.md) |
 | **16 chunks instead of a reranker** (superseded) | +11 points of gold-doc recall over 8 chunks. The best local reranker adds nothing on top at 16 chunks and takes ~25 s per query on CPU | [ADR 005](docs/adr/005-reranking-vs-more-context.md) |
 | **Stricter answer rules + neighbouring chunks** | Contradicted answers 14.6% → 9.4%, unanswerable questions 4/4 again, partially-correct-or-better 72.9% → 78.1% | [ADR 008](docs/adr/008-fewer-contradictions.md) |
+| **Search reworded questions too** | More of the right documents reach Claude: 79% → 89% on dev, none lost | [ADR 012](docs/adr/012-reworded-searches.md) |
+| **Send the best 3 documents in full** | The right document was often present but not the part with the answer: fully correct 57.3% → 66.7% on dev | [ADR 011](docs/adr/011-full-documents-and-protected-results.md) |
 | **HNSW `ef` 128 → 512** | 99.4% agreement with exact search (was 95.2%) at ~10 ms | [ADR 010](docs/adr/010-tuning-gate-and-final-test.md) |
 | **Synthesized ACLs** | Channel / mailbox / repo / space groups derived from source paths, filtered inside each Qdrant prefetch | [acl.py](src/es/ingest/acl.py) |
 
@@ -173,6 +177,8 @@ Every eval run records its config and git SHA in `results/*_runs.jsonl`.
 | Contradiction fixes: 15-question tests + full dev run | $6.56 |
 | API smoke test and `/ask` latency test (50 questions) | $1.66 |
 | Gate baseline + final held-out test run (47 questions) | $2.85 |
+| Full documents and protected results: rerank tests + dev run | about $9.40 |
+| Reworded searches: retrieval tests + 90 dev answers | about $7.40 |
 | Smoke tests, provider checks, query embeddings | < $0.10 |
 
 The spend guards (price ceiling per provider, measured `usage.cost`, budget stop, a single retry layer) were added after a key spending cap was hit. The investigation is in the project history.

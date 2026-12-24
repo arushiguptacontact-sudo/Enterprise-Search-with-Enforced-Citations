@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import argparse
 import sqlite3
+import threading
 import time
 import zlib
-from functools import lru_cache
 from pathlib import Path
 
 from es.config import get_settings
@@ -44,11 +44,18 @@ def docstore_path(strategy: str | None = None) -> Path:
     return d / f"{strategy or s.chunker}.sqlite"
 
 
-@lru_cache
+_LOCAL = threading.local()
+
+
 def _conn(path: str) -> sqlite3.Connection:
-    con = sqlite3.connect(path, check_same_thread=False)
-    con.executescript(SCHEMA)
-    return con
+    """One connection per thread: the API reads from a thread pool, and a sqlite connection
+    must not be used by two threads at once."""
+    cons = _LOCAL.__dict__.setdefault("cons", {})
+    if path not in cons:
+        con = sqlite3.connect(path)
+        con.executescript(SCHEMA)
+        cons[path] = con
+    return cons[path]
 
 
 def _unpack(z: bytes) -> tuple[str, str]:

@@ -12,7 +12,9 @@ from dataclasses import dataclass
 
 from es.retrieval.search import Hit
 
-MAX_SOURCE_CHARS = 2400  # ~600 tokens per chunk; chunks are <= ~550 tokens by construction
+# Safety limit only. It was 2400, which cut the end off 3% of chunks: tickets and Slack windows
+# are kept whole up to ~800 tokens (ADR 002), and the longest gold chunk is 3,934 characters.
+MAX_SOURCE_CHARS = 5000
 
 SYSTEM = """You answer employee questions about Redwood Inference using ONLY the numbered \
 sources provided. You are an enterprise search assistant: precision and traceability matter \

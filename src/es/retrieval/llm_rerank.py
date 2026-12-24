@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 from functools import lru_cache
 
@@ -42,6 +43,11 @@ SCHEMA = {
         },
     },
 }
+
+
+# The API serves requests from a thread pool. One sqlite connection must not be used by two
+# threads at once, so every use of the cache takes this lock (never held during the LLM call).
+_LOCK = threading.Lock()
 
 
 @lru_cache
@@ -75,8 +81,9 @@ def llm_rerank(
     key = hashlib.sha256(
         json.dumps([model, question, [h.chunk_id for h in hits], snippet_chars, top_n]).encode()
     ).hexdigest()
-    con = _cache()
-    row = con.execute("SELECT value FROM r WHERE key=?", (key,)).fetchone()
+    with _LOCK:
+        con = _cache()
+        row = con.execute("SELECT value FROM r WHERE key=?", (key,)).fetchone()
     info: dict = {"cached": bool(row), "fallback": False, "cost_usd": 0.0, "ms": 0.0}
     if row:
         ids = json.loads(row[0])
@@ -104,7 +111,7 @@ def llm_rerank(
             ids = json.loads(r.choices[0].message.content or "{}").get("ranked_ids", [])
         except Exception as e:  # noqa: BLE001 - degrade to fused order, never fail the request
             return hits, {**info, "fallback": True, "error": f"{type(e).__name__}: {e}"[:200]}
-        with con:
+        with _LOCK, con:
             con.execute("INSERT OR REPLACE INTO r VALUES (?,?)", (key, json.dumps(ids)))
     seen, picked = set(), []
     for i in ids:

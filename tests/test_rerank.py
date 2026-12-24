@@ -84,3 +84,12 @@ def test_llm_reranker_orders_by_returned_ids(monkeypatch):
     # picked ids first (invalid 99 and duplicate 4 ignored), then the rest in fused order
     assert [h.doc_id for h in out] == ["d3", "d1", "d0", "d2"] and info["n_ranked"] == 2
     L._cache.cache_clear()
+
+
+def test_keep_top_protects_search_results_without_growing_the_context():
+    fused = hits(6)
+    ranked = [fused[i] for i in (4, 0, 5, 3, 1, 2)]
+    ids = [h.doc_id for h in rr.keep_top(ranked, fused, keep=2, top_n=3)]
+    assert ids == ["d4", "d0", "d1"]  # d1 replaces d5; d0 was already in
+    assert rr.keep_top(ranked, fused, keep=0, top_n=3) == ranked[:3]
+    assert len(rr.keep_top(ranked, fused, keep=9, top_n=3)) == 3

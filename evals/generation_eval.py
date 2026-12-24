@@ -20,13 +20,18 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import openai
 
 from es.config import get_settings
 from es.pipeline import ask
 from es.providers import chat_client, model_id
 from evals.dataset import Question, load_split
+from evals.rerank_selection import key_usage
 from evals.retrieval_eval import cached_query_vector, config_snapshot, git_sha
 
 JUDGE_SYSTEM = """You grade answers from an enterprise search assistant against a reference.
@@ -196,6 +201,7 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--budget", type=float, default=6.0, help="USD cap for gen + judge")
     ap.add_argument("--rerank", action=argparse.BooleanOptionalAction, default=None)
+    ap.add_argument("--workers", type=int, default=4, help="questions in flight")
     ap.add_argument("--resume", default="", help="per-question jsonl from an interrupted run")
     ap.add_argument("--ids", default="", help="comma-separated question ids (targeted re-runs)")
     a = ap.parse_args()
@@ -219,27 +225,48 @@ def main() -> None:
         run_id = out_path.stem.removeprefix("generation_")
         print(f"resuming {out_path.name}: {len(rows)} done, ${spent:.3f} spent")
     done = {r["question_id"] for r in rows}
-    for i, q in enumerate(qs, 1):
-        if q.question_id in done:
-            continue
-        if spent >= a.budget:
-            print(f"budget reached (${spent:.3f}); stopping after {len(rows)} questions")
-            break
-        res = ask(
-            q.question, rerank=a.rerank, dense_vector=cached_query_vector(q.question)
-        ).to_dict()
-        grade, judge_cost = judge(q, res["answer"])
+    todo = [q for q in qs if q.question_id not in done]
+    key_start, prior, lock = key_usage(), spent, threading.Lock()
+    stop = threading.Event()
+
+    def work(q: Question) -> None:
+        nonlocal spent
+        if stop.is_set():
+            return
+        try:
+            res = ask(
+                q.question, rerank=a.rerank, dense_vector=cached_query_vector(q.question)
+            ).to_dict()
+            grade, judge_cost = judge(q, res["answer"])
+        except openai.APIStatusError as e:
+            if e.status_code in (402, 403):  # out of credit or key limit: the rest would fail too
+                stop.set()
+            raise
         row = score_row(q, res, grade)
         row["judge_cost_usd"] = judge_cost
-        spent += res["cost_usd"] + res.get("rerank_cost_usd", 0.0) + judge_cost
-        rows.append(row)
-        with out_path.open("a") as f:
-            f.write(json.dumps(row) + "\n")
-        print(
-            f"[{i}/{len(qs)}] {q.question_id} {q.question_type:24} verdict={row['verdict']:17} "
-            f"grounded={row['grounded']} spent=${spent:.3f}",
-            flush=True,
-        )
+        with lock:
+            spent += res["cost_usd"] + res.get("rerank_cost_usd", 0.0) + judge_cost
+            rows.append(row)
+            with out_path.open("a") as f:
+                f.write(json.dumps(row) + "\n")
+            # The key's own usage also counts retried calls, which responses don't report.
+            billed = prior + key_usage() - key_start
+            if max(spent, billed) >= a.budget:
+                stop.set()
+            print(
+                f"[{len(rows)}/{len(qs)}] {q.question_id} {q.question_type:24} "
+                f"verdict={row['verdict']:17} grounded={row['grounded']} "
+                f"spent=${spent:.3f} billed=${billed:.3f}",
+                flush=True,
+            )
+
+    with ThreadPoolExecutor(a.workers) as ex:
+        failures = [(q, f.exception()) for q, f in [(q, ex.submit(work, q)) for q in todo]]
+    for q, err in failures:
+        if err:
+            print(f"FAILED {q.question_id}: {type(err).__name__}: {str(err)[:150]}")
+    if stop.is_set():
+        print(f"stopped at ${spent:.3f} after {len(rows)} questions (budget or credit); --resume")
 
     summ = {
         "run_id": run_id,
@@ -254,6 +281,9 @@ def main() -> None:
             "prompt_version": s.prompt_version,
             "expand_neighbors_top": s.expand_neighbors_top,
             "max_context_chunks": s.max_context_chunks,
+            "rerank_keep_top": s.rerank_keep_top,
+            "expand_docs_top": s.expand_docs_top,
+            "rewrite_queries": s.rewrite_queries,
             "ids": a.ids or None,
         },
         "spent_usd": round(spent, 4),

@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 from functools import lru_cache
 
@@ -23,6 +24,9 @@ from es.config import get_settings
 from es.retrieval.search import Hit
 
 MAX_PASSAGE_CHARS = 2000  # ~512 tokens: cross-encoders truncate anyway; keeps payloads small
+
+
+_LOCK = threading.Lock()  # one shared connection; API requests run in several threads
 
 
 @lru_cache
@@ -67,23 +71,24 @@ def score(model: str, query: str, hits: list[Hit]) -> tuple[list[float], dict]:
     """Relevance score per hit (same order). Returns (scores, stats)."""
     con, qh = _cache(), _qhash(query)
     ids = [h.chunk_id for h in hits]
-    cached = (
-        dict(
-            con.execute(
-                f"SELECT chunk_id, score FROM scores WHERE model=? AND qhash=? AND chunk_id IN "
-                f"({','.join('?' * len(ids))})",
-                [model, qh, *ids],
-            ).fetchall()
+    with _LOCK:
+        cached = (
+            dict(
+                con.execute(
+                    f"SELECT chunk_id, score FROM scores WHERE model=? AND qhash=? AND chunk_id IN "
+                    f"({','.join('?' * len(ids))})",
+                    [model, qh, *ids],
+                ).fetchall()
+            )
+            if ids
+            else {}
         )
-        if ids
-        else {}
-    )
     missing = [h for h in hits if h.chunk_id not in cached]
     t0 = time.perf_counter()
     if missing:
         passages = [_passage(h) for h in missing]
         new = _score_uncached(model, query, passages)
-        with con:
+        with _LOCK, con:
             con.executemany(
                 "INSERT OR REPLACE INTO scores VALUES (?,?,?,?)",
                 [(model, qh, h.chunk_id, s) for h, s in zip(missing, new, strict=True)],
@@ -102,6 +107,17 @@ def _passage(h: Hit) -> str:
     return f"{head}\n{h.text}"[:MAX_PASSAGE_CHARS]
 
 
+def keep_top(ranked: list[Hit], fused: list[Hit], keep: int, top_n: int) -> list[Hit]:
+    """The reranker's order, but search's first `keep` results always get a slot."""
+    protected = fused[: min(keep, top_n)]
+    ids = {h.chunk_id for h in protected}
+    out = ranked[:top_n]
+    missing = [h for h in protected if h.chunk_id not in {x.chunk_id for x in out}]
+    for _ in missing:  # make room by dropping the lowest-ranked unprotected results
+        out.pop(max(i for i, h in enumerate(out) if h.chunk_id not in ids))
+    return out + missing
+
+
 def rerank_hits(
     query: str, hits: list[Hit], top_n: int | None = None, model: str | None = None
 ) -> tuple[list[Hit], dict]:
@@ -115,7 +131,7 @@ def rerank_hits(
         from es.retrieval.llm_rerank import llm_rerank
 
         ranked, info = llm_rerank(query, hits, top_n=max(top_n, 16), model=model[4:])
-        return ranked[:top_n], info
+        return keep_top(ranked, hits, s.rerank_keep_top, top_n), info
     try:
         scores, stats = score(model, query, hits)
     except Exception as e:  # noqa: BLE001 - degrade, never fail the request

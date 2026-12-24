@@ -59,3 +59,40 @@ def expand_neighbors(hits: list[Hit], top: int, max_chunks: int) -> list[Hit]:
                     seen.add(cid)
     # Neighbors of the top chunks matter more than the tail of the ranked list.
     return out[:max_chunks]
+
+
+def expand_documents(hits: list[Hit], top_docs: int, max_per_doc: int) -> list[Hit]:
+    """Send the best `top_docs` documents in full, in reading order; other hits stay as they are.
+
+    Documents longer than `max_per_doc` chunks are limited to a window around their first
+    retrieved chunk. A retrieved chunk is never dropped, even outside that window. Only
+    documents already in `hits` are read, so access control is unchanged.
+    """
+    first: dict[str, Hit] = {}
+    for h in hits:
+        first.setdefault(h.doc_id, h)
+    wanted: dict[str, list[str]] = {}
+    for doc_id, h in list(first.items())[:top_docs]:
+        pos, n = h.payload.get("position"), h.payload.get("n_chunks")
+        if pos is None or n is None:
+            continue
+        start = max(0, min(pos - max_per_doc // 2, n - max_per_doc))
+        window = set(range(start, min(n, start + max_per_doc)))
+        window |= {x.payload["position"] for x in hits if x.doc_id == doc_id}
+        wanted[doc_id] = [f"{doc_id}#{i}" for i in sorted(window)]
+    have = {h.chunk_id: h for h in hits}
+    texts = get_texts([c for ids in wanted.values() for c in ids if c not in have])
+    out: list[Hit] = []
+    for h in hits:
+        if h.doc_id not in wanted:
+            out.append(h)
+        elif first[h.doc_id] is h:  # the whole document goes where it first appeared
+            for cid in wanted[h.doc_id]:
+                if cid in have:
+                    out.append(have[cid])
+                elif texts.get(cid):
+                    extra = {"chunk_id": cid, "position": int(cid.rsplit("#", 1)[1])}
+                    payload = {**h.payload, **extra, "expanded_from": h.chunk_id}
+                    payload.pop("heading_path", None)  # belongs to the parent chunk only
+                    out.append(Hit(cid, h.doc_id, h.score, payload, texts[cid]))
+    return out

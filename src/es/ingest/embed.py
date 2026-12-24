@@ -138,6 +138,15 @@ def embed_query(text: str) -> list[float]:
     return list(_embed_query_cached(text))
 
 
+def embed_passage(text: str) -> list[float]:
+    """Embed document-like text at query time: Qwen3 gets no instruction for documents."""
+    s = get_settings()
+    r = embed_client().embeddings.create(
+        model=model_id(s.embed_model), input=[text], timeout=QUERY_TIMEOUT_S, **embed_kwargs()
+    )
+    return fit_dims(np.array([r.data[0].embedding], dtype=np.float32))[0].tolist()
+
+
 async def aembed_query(text: str) -> list[float]:
     s = get_settings()
     r = await aembed_client().embeddings.create(

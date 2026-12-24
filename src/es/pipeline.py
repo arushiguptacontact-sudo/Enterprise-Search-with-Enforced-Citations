@@ -15,8 +15,9 @@ from dataclasses import asdict, dataclass, field
 from es.config import get_settings
 from es.generation.answer import Answer, generate
 from es.generation.prompt import build_sources
-from es.retrieval.expand import expand_neighbors
+from es.retrieval.expand import expand_documents, expand_neighbors
 from es.retrieval.rerank import rerank_hits
+from es.retrieval.rewrite import rewrite
 from es.retrieval.search import Hit, search
 from es.tracing import init_tracing, span
 
@@ -68,6 +69,11 @@ def ask(
 
     with span("ask", kind="CHAIN", **{"input.value": question}) as root:
         with span("retrieve", kind="RETRIEVER", **{"input.value": question}):
+            words = None
+            if s.rewrite_queries and rerank:
+                t1 = time.perf_counter()
+                words = rewrite(question)
+                t["rewrite"] = (time.perf_counter() - t1) * 1000
             res = search(
                 question,
                 mode=s.retrieval_mode,
@@ -75,6 +81,7 @@ def ask(
                 groups=groups,
                 with_text=True,
                 dense_vector=dense_vector,
+                rewording=words,
             )
         t.update({f"retrieve.{k}": v for k, v in res.timings_ms.items()})
 
@@ -88,7 +95,11 @@ def ask(
         else:
             context = res.hits[:top_k]
 
-        if s.expand_neighbors_top:
+        if s.expand_docs_top:
+            t2 = time.perf_counter()
+            context = expand_documents(context, s.expand_docs_top, s.max_chunks_per_doc)
+            t["expand"] = (time.perf_counter() - t2) * 1000
+        elif s.expand_neighbors_top:
             t2 = time.perf_counter()
             context = expand_neighbors(context, s.expand_neighbors_top, s.max_context_chunks)
             t["expand"] = (time.perf_counter() - t2) * 1000
