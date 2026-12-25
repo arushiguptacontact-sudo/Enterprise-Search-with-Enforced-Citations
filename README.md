@@ -84,16 +84,10 @@ These are document-level metrics over 50 candidate chunks. Latency is Qdrant onl
 
 ```mermaid
 flowchart LR
-  Z[Release zips<br/>512K docs] --> L[Loaders<br/>9 sources]
-  L --> C[Source-aware chunker<br/>1.45M chunks]
-  C --> E[Qwen3-Embedding-8B<br/>1024-d, OpenRouter]
-  C --> B[BM25 sparse<br/>fastembed]
-  C --> D[(SQLite docstore<br/>zlib text, 1.9 GB)]
-  E --> Q[(Qdrant<br/>float16 on disk + int8 in RAM<br/>HNSW m=16)]
-  B --> Q
-  U[Question + user groups] --> H[Hybrid query<br/>ACL filter in prefetch, RRF]
-  Q --> H --> R[Rerank] --> G[Claude: claims + source ids] --> V[Citation validator] --> A[Answer with citations]
-  D --> R
+  U["Question<br/>+ API key"] --> H["Reworded 3 ways,<br/>hybrid search,<br/>access filter"]
+  Q[("Qdrant<br/>512K documents<br/>1.45M chunks")] --> H
+  H --> R["Haiku reranks<br/>the top 100"] --> G["Sonnet answers from<br/>16 chunks + 3 full<br/>documents"]
+  G --> A["Citations checked:<br/>cited answer<br/>or 'not found'"]
 ```
 
 More detail in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -142,6 +136,13 @@ python -m es.ingest.embed --budget 8          # hard spend cap; cost log in resu
 scripts/qdrant.sh &                           # native Qdrant, localhost only, API key from .env
 python -m es.ingest.index
 ```
+
+Try the demo page (this computer only; about 5 cents a question):
+```bash
+scripts/qdrant.sh &                                                     # if it isn't running
+ES_DEMO=true uvicorn es.api.main:app --port 8000                        # open http://localhost:8000
+```
+Ask as an engineer, a sales rep, a new hire or an admin. Click a sentence in the answer to see the lines it came from. The page is off by default and refuses requests from other computers, because it lets the visitor pick who they are.
 
 Serve the API:
 ```bash

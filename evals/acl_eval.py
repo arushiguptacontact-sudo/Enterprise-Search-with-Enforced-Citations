@@ -19,33 +19,14 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from es.api.auth import KeyStore, add_key, load_keys
+from es.api.demo import USERS
 from es.api.main import create_app
 from es.api.ratelimit import RateLimiter
 from es.config import get_settings
 from es.qdrant import get_client
 from evals.dataset import load_split
 
-PERSONAS = {
-    "sre_engineer": [
-        "slack:eng-sre",
-        "slack:incidents",
-        "slack:eng-oncall",
-        "slack:eng-platform",
-        "github:redwood",
-        "linear:engineering",
-        "jira:internal-support",
-        "drive:engineering",
-        "user:karthik_iyer",
-    ],
-    "sales_rep": [
-        "dept:sales",
-        "slack:sales",
-        "fireflies:sales-calls",
-        "drive:go-to-market",
-        "user:ben_carter",
-    ],
-    "new_hire": [],  # company-wide documents only
-}
+PERSONAS = {name: u["groups"] for name, u in USERS.items() if name != "admin"}
 
 
 def main() -> None:

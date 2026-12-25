@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from es.config import get_settings
@@ -58,7 +59,10 @@ def ask(
     top_k: int | None = None,
     candidates: int | None = None,
     dense_vector: list[float] | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> AskResult:
+    """`progress` is called with the name of each step as it starts (the demo page shows it)."""
+    step = progress or (lambda name: None)
     s = get_settings()
     init_tracing()
     rerank = s.rerank if rerank is None else rerank
@@ -71,9 +75,11 @@ def ask(
         with span("retrieve", kind="RETRIEVER", **{"input.value": question}):
             words = None
             if s.rewrite_queries and rerank:
+                step("reword")
                 t1 = time.perf_counter()
                 words = rewrite(question)
                 t["rewrite"] = (time.perf_counter() - t1) * 1000
+            step("search")
             res = search(
                 question,
                 mode=s.retrieval_mode,
@@ -87,6 +93,7 @@ def ask(
 
         rr_info: dict = {"enabled": rerank}
         if rerank:
+            step("rerank")
             t1 = time.perf_counter()
             with span("rerank", kind="RERANKER", model=s.reranker):
                 context, info = rerank_hits(question, res.hits, top_n=top_k)
@@ -104,6 +111,7 @@ def ask(
             context = expand_neighbors(context, s.expand_neighbors_top, s.max_context_chunks)
             t["expand"] = (time.perf_counter() - t2) * 1000
 
+        step("answer")
         with span("generate", kind="LLM", model=s.gen_model):
             answer = generate(question, build_sources(context))
         t["generate"] = answer.timings_ms.get("llm", 0.0)

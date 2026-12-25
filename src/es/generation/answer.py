@@ -172,7 +172,14 @@ def render(ans: Answer, validation: Validation, sources: list[Source]) -> Answer
             nums.append(doc_n[h.doc_id])
         marks = "".join(f"[{n}]" for n in sorted(set(nums)))
         parts.append(f"{c.text.rstrip()} {marks}")
-        ans.claims.append({"text": c.text, "docs": sorted(set(nums)), "support": c.support})
+        ans.claims.append(
+            {
+                "text": c.text,
+                "docs": sorted(set(nums)),
+                "chunks": [by_id[sid].hit.chunk_id for sid in c.source_ids],
+                "support": c.support,
+            }
+        )
     if not parts:
         ans.text, ans.abstained, ans.citations = ABSTAIN_TEXT, True, []
         return ans

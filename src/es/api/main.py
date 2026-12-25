@@ -214,6 +214,11 @@ def create_app(keys: KeyStore | None = None, limiter: RateLimiter | None = None)
             )
         return {"status": "recorded"}
 
+    if get_settings().demo:
+        from es.api.demo import build_router
+
+        app.include_router(build_router())
+
     return app
 
 

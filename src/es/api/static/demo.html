@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redwood Inference company search</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --paper: #f1f4f1;
+    --sheet: #fbfcfa;
+    --ink: #14211c;
+    --soft: #55645d;
+    --line: #c9d2cb;
+    --green: #1c4f3f;
+    --marker: #fdf06a;
+    --marker-pale: #fdf8c4;
+    --warn: #8f2d1d;
+    --ui: "Schibsted Grotesk", "Helvetica Neue", sans-serif;
+    --doc: "Literata", Georgia, serif;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.55 var(--ui); }
+  button, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--green); outline-offset: 2px; border-radius: 3px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 1.75rem clamp(1rem, 4vw, 2.5rem) 4rem; }
+
+  /* asking */
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 2rem; font-size: .9rem; color: var(--soft); }
+  header strong { color: var(--ink); font-weight: 700; }
+  form { margin-top: clamp(1.5rem, 5vw, 3.25rem); }
+  .ask { display: flex; align-items: flex-end; gap: 1rem; border-bottom: 3px solid var(--ink); padding-bottom: .7rem; }
+  textarea { flex: 1; min-width: 0; resize: none; overflow: hidden; border: 0; background: none; padding: 0; outline: 0;
+    font-weight: 500; font-size: clamp(1.35rem, 2.7vw, 2.05rem); line-height: 1.25; letter-spacing: -.018em; }
+  textarea::placeholder { color: #8b9a92; }
+  .ask:focus-within { border-color: var(--green); }
+  .go { flex: none; border: 0; border-radius: 4px; background: var(--green); color: #fff; font-weight: 700; padding: .65rem 1.3rem; }
+  .go:hover { background: #123a2e; }
+  .go:disabled { background: #8fa299; cursor: default; }
+
+  fieldset { border: 0; margin: 1rem 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .35rem; font-size: .95rem; }
+  legend { float: left; margin-right: .5rem; padding: 0; color: var(--soft); }
+  fieldset label { position: relative; }
+  fieldset input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  fieldset span { display: block; padding: .28rem .75rem; border: 1px solid var(--line); border-radius: 4px; background: var(--sheet); }
+  fieldset label:hover span { border-color: var(--green); }
+  fieldset input:checked + span { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 500; }
+  fieldset input:focus-visible + span { outline: 3px solid var(--green); outline-offset: 2px; }
+  .sees { margin: .55rem 0 0; font-size: .9rem; color: var(--soft); }
+
+  /* first visit */
+  .examples { list-style: none; margin: 3rem 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .examples li { border-bottom: 1px solid var(--line); }
+  .examples button { width: 100%; text-align: left; background: none; border: 0; padding: 1rem 0; display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); gap: .25rem 2rem; }
+  .examples b { font-weight: 700; }
+  .examples span { color: var(--soft); }
+  .examples button:hover b { background: var(--marker); }
+
+  /* working */
+  .steps { list-style: none; margin: 2.5rem 0 0; padding: 0; max-width: 34rem; }
+  .steps li { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--line); color: #90a098; }
+  .steps .now { color: var(--ink); font-weight: 700; }
+  .steps .done { color: var(--soft); }
+  .steps .now::after { content: ""; align-self: center; width: 3.5rem; height: .55rem; background: linear-gradient(90deg, var(--marker) 50%, transparent 0) 0 0 / 200% 100%; animation: sweep 1.3s ease-in-out infinite alternate; }
+  .steps .done::after { content: "Done"; font-size: .9rem; }
+  @keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+  /* answer and source */
+  .result { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(1.5rem, 4vw, 3.5rem); margin-top: 2.5rem; align-items: start; }
+  .result.single { grid-template-columns: minmax(0, 44rem); }
+  h2 { font-size: 1rem; font-weight: 700; margin: 0 0 .75rem; }
+  .answer { font-size: 1.12rem; line-height: 1.7; margin: 0; }
+  .claim { padding: .08em 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; cursor: pointer; transition: background-color .15s; }
+  .claim:hover { background: var(--marker-pale); }
+  .claim.on { background: var(--marker); }
+  .tail { white-space: nowrap; }
+  .ref { border: 1px solid var(--green); color: var(--green); background: var(--sheet); border-radius: 3px; font-size: .74rem; font-weight: 700; line-height: 1; padding: .18rem .34rem; margin-left: .22rem; vertical-align: .16em; }
+  .ref:hover { background: var(--green); color: #fff; }
+  .gap { margin: 1.1rem 0 0; padding-left: .9rem; border-left: 3px solid var(--line); color: var(--soft); }
+  .sources { list-style: none; margin: 1.75rem 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .sources button { width: 100%; text-align: left; display: flex; gap: .75rem; background: none; border: 0; border-bottom: 1px solid var(--line); padding: .6rem 0; }
+  .sources b { flex: none; color: var(--green); min-width: 1.1rem; }
+  .sources small, .meta { color: var(--soft); font-size: .88rem; }
+  .sources small { display: block; }
+  .sources button:hover .t { text-decoration: underline; }
+  .meta { margin: 1.1rem 0 0; }
+  .plain { font-size: 1.3rem; font-weight: 500; line-height: 1.35; letter-spacing: -.01em; margin: 0; }
+  .plain + p { color: var(--soft); max-width: 38rem; }
+  .again { border: 1px solid var(--green); background: none; color: var(--green); font-weight: 700; border-radius: 4px; padding: .5rem 1rem; margin-top: .5rem; }
+  .again:hover { background: var(--green); color: #fff; }
+
+  .reader { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); display: flex; flex-direction: column; background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; }
+  .reader > div:first-child { padding: 1rem 1.25rem .8rem; border-bottom: 1px solid var(--line); }
+  .reader h2 { margin: 0; font-size: 1.05rem; line-height: 1.35; overflow-wrap: anywhere; }
+  .reader .meta { margin: .2rem 0 0; }
+  .text { overflow-y: auto; padding: .4rem 1.25rem 1.5rem; font: 400 .97rem/1.65 var(--doc); }
+  .text p { margin: 0; padding: .7rem 0 .7rem .9rem; border-left: 4px solid transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .text p.cited { border-left-color: var(--marker); }
+  mark { background: var(--marker); color: inherit; padding: .06em 0; }
+
+  footer { margin-top: 4rem; font-size: .85rem; color: var(--soft); max-width: 46rem; }
+
+  @media (max-width: 820px) {
+    .result { grid-template-columns: minmax(0, 1fr); }
+    .reader { position: static; max-height: 75vh; }
+    .examples button { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) { .ask { flex-direction: column; align-items: stretch; } textarea { flex: none; } }
+  @media (prefers-reduced-motion: reduce) { .steps .now::after { animation: none; } .claim { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <strong>Redwood Inference company search</strong>
+    <span>511,962 documents from 9 tools</span>
+  </header>
+
+  <form id="form">
+    <div class="ask">
+      <textarea id="q" rows="1" maxlength="2000" aria-label="Your question" placeholder="Ask about anything at the company"></textarea>
+      <button class="go" id="go">Ask</button>
+    </div>
+    <fieldset id="users"><legend>Asking as</legend></fieldset>
+    <p class="sees" id="sees"></p>
+  </form>
+
+  <div id="view" aria-live="polite"></div>
+
+  <footer>Redwood Inference is a made-up company from the EnterpriseRAG-Bench dataset. Each new question costs a few cents. Highlighted lines in a source are the closest match to the sentence you picked.</footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids);
+  return n;
+};
+const STEPS = [
+  ["reword", "Rewording the question"],
+  ["search", "Searching every document this person can open"],
+  ["rerank", "Reading the 100 best matches"],
+  ["answer", "Writing the answer and checking its sources"],
+];
+const SOURCES = { google_drive: "Google Drive", github: "GitHub", hubspot: "HubSpot" };
+const sourceName = (s) => SOURCES[s] || s.charAt(0).toUpperCase() + s.slice(1);
+const describe = (d) => [sourceName(d.source), d.container, d.ts].filter(Boolean).join(", ");
+
+let users = [], examples = [], user = "sre_engineer", asked = "", busy = false, readerCall = 0;
+const answers = new Map();   // "user|question" -> answer, so switching back costs nothing
+const documents = new Map();
+const key = (u, q) => u + "|" + q;
+const person = () => users.find((u) => u.id === user);
+const who = () => "the " + person().label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+
+async function start() {
+  const setup = await (await fetch("/demo/setup")).json();
+  ({ users, examples } = setup);
+  for (const u of users) {
+    const radio = el("input", { type: "radio", name: "user", value: u.id, checked: u.id === user });
+    radio.addEventListener("change", () => setUser(u.id));
+    $("users").append(el("label", {}, radio, el("span", { textContent: u.label })));
+  }
+  setUser(user);
+  await document.fonts.ready;
+  grow();
+  $("q").focus();
+}
+
+function setUser(id) {
+  user = id;
+  document.querySelector(`input[value="${id}"]`).checked = true;
+  $("sees").textContent = "Can open: " + person().sees;
+  if (!busy) show();
+}
+
+/* What the page shows depends only on: is there a question, and has this person asked it? */
+function show() {
+  if (!asked) return showExamples();
+  const a = answers.get(key(user, asked));
+  if (a) return showAnswer(a);
+  const again = el("button", { className: "again", textContent: `Ask as ${who()}` });
+  again.addEventListener("click", () => ask(asked));
+  message(`You haven't asked this as ${who()} yet.`,
+    "Different people can open different documents, so they can get different answers.", again);
+}
+
+function showExamples() {
+  const list = el("ul", { className: "examples" });
+  for (const x of examples) {
+    const b = el("button", { type: "button" }, el("b", { textContent: x.shows }), el("span", { textContent: x.question }));
+    b.addEventListener("click", () => { setUser(x.user); $("q").value = x.question; grow(); ask(x.question); });
+    list.append(el("li", {}, b));
+  }
+  $("view").replaceChildren(list);
+}
+
+function message(title, detail, extra) {
+  const box = el("div", {}, el("p", { className: "plain", textContent: title }), el("p", { textContent: detail }));
+  if (extra) box.append(extra);
+  $("view").replaceChildren(el("div", { className: "result single" }, box));
+}
+
+function setBusy(on) {
+  busy = on;
+  $("go").disabled = on;
+  $("users").disabled = on;
+}
+
+async function ask(question) {
+  question = question.trim();
+  if (!question || busy) return;
+  asked = question;
+  if (answers.has(key(user, question))) return show();
+  setBusy(true);
+  const rows = Object.fromEntries(STEPS.map(([id, text]) => [id, el("li", { textContent: text })]));
+  $("view").replaceChildren(el("ol", { className: "steps" }, ...Object.values(rows)));
+  let failure = "";
+  try {
+    const r = await fetch("/demo/ask", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user, question }),
+    });
+    if (!r.ok) throw new Error((await r.json()).detail);
+    const reader = r.body.getReader(), decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.step) {
+          const at = STEPS.findIndex(([id]) => id === event.step);
+          STEPS.forEach(([id], i) => (rows[id].className = i < at ? "done" : i === at ? "now" : ""));
+        }
+        if (event.answer && !event.answer.error) answers.set(key(user, question), event.answer);
+        if (event.failed || event.answer?.error) failure = "The search or the AI service didn't respond properly. Check that Qdrant is running and there's credit left, then ask again.";
+      }
+    }
+    if (!failure && !answers.has(key(user, question))) failure = "The connection closed before the answer was finished. Ask again.";
+  } catch (e) {
+    failure = typeof e.message === "string" && e.message ? e.message : "The server didn't respond.";
+  }
+  setBusy(false);
+  if (failure) message("That question didn't go through.", failure);
+  else show();
+}
+
+function showAnswer(a) {
+  const left = el("section");
+  const cost = `${a.seconds} seconds, about ${Math.max(1, Math.round(a.cost_usd * 100))} cents. Claude read ${a.read.passages} passages from ${a.read.documents} documents.`;
+  if (a.abstained || !a.claims.length) {
+    left.append(el("p", { className: "plain", textContent: user === "admin" ? "No answer found in the company's documents." : `No answer found in the documents ${who()} can open.` }),
+      el("p", { textContent: a.missing ? `Not covered: ${a.missing.replace(/\.$/, "")}.` : "It may not be written down, or it may be in a document this person can't open." }),
+      el("p", { className: "meta", textContent: cost }));
+    $("view").replaceChildren(el("div", { className: "result single" }, left));
+    return;
+  }
+  const byNumber = Object.fromEntries(a.citations.map((c) => [c.n, c]));
+  const text = el("p", { className: "answer" });
+  const reader = el("aside", { className: "reader" });
+  const parts = a.claims.map((claim) => {
+    // The last word and its source numbers stay together, so a number never starts a line.
+    const cut = claim.text.trimEnd().lastIndexOf(" ") + 1;
+    const tail = el("span", { className: "tail", textContent: claim.text.trimEnd().slice(cut) });
+    const span = el("span", { className: "claim" }, claim.text.slice(0, cut), tail);
+    span.addEventListener("click", () => pick(claim, claim.docs[0]));
+    for (const n of claim.docs) {
+      const ref = el("button", { type: "button", className: "ref", textContent: n });
+      ref.setAttribute("aria-label", `Open source ${n}: ${byNumber[n].title}`);
+      ref.addEventListener("click", (e) => { e.stopPropagation(); pick(claim, n); });
+      tail.append(ref);
+    }
+    text.append(span, " ");
+    return { claim, span };
+  });
+  function pick(claim, n, scroll = true) {
+    parts.forEach((p) => p.span.classList.toggle("on", p.claim === claim));
+    openSource(reader, byNumber[n], claim);
+    if (scroll && matchMedia("(max-width: 820px)").matches) reader.scrollIntoView({ block: "start" });
+  }
+  left.append(el("h2", { textContent: "Answer" }), text);
+  if (a.missing) left.append(el("p", { className: "gap", textContent: `Not covered by the documents found: ${a.missing.replace(/\.$/, "")}.` }));
+  const list = el("ol", { className: "sources" });
+  for (const c of a.citations) {
+    const b = el("button", { type: "button" }, el("b", { textContent: c.n }),
+      el("span", {}, el("span", { className: "t", textContent: c.title }), el("small", { textContent: describe(c) })));
+    b.addEventListener("click", () => pick(a.claims.find((x) => x.docs.includes(c.n)), c.n));
+    list.append(el("li", {}, b));
+  }
+  left.append(list, el("p", { className: "meta", textContent: cost }));
+  $("view").replaceChildren(el("div", { className: "result" }, left, reader));
+  pick(a.claims[0], a.claims[0].docs[0], false);
+}
+
+async function openSource(box, source, claim) {
+  const call = ++readerCall, id = key(user, source.doc_id);
+  try {
+    if (!documents.has(id)) {
+      const r = await fetch(`/demo/document/${encodeURIComponent(source.doc_id)}?user=${user}`);
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.detail);
+      documents.set(id, body);
+    }
+  } catch (e) {
+    if (call === readerCall) box.replaceChildren(el("div", {}, el("h2", { textContent: source.title }), el("p", { className: "meta", textContent: e.message || "The document didn't load." })));
+    return;
+  }
+  if (call !== readerCall) return;   // another source was picked while this one loaded
+  const d = documents.get(id), cited = new Set(claim.chunks);
+  const body = el("div", { className: "text", tabIndex: 0 });
+  body.setAttribute("aria-label", "Source text");
+  const texts = withoutRepeats(d.passages, cited);
+  for (const [i, p] of d.passages.entries()) {
+    const node = el("p");
+    if (!texts[i]) continue;
+    if (cited.has(p.chunk_id)) { node.className = "cited"; highlight(node, texts[i], claim.text); }
+    else node.textContent = texts[i];
+    body.append(node);
+  }
+  box.replaceChildren(el("div", {}, el("h2", { textContent: d.title }), el("p", { className: "meta", textContent: describe(d) })), body);
+  const target = body.querySelector("mark") || body.querySelector(".cited");
+  if (target) body.scrollTop = target.getBoundingClientRect().top - body.getBoundingClientRect().top - 60;
+}
+
+/* Neighbouring passages overlap by design. Show the shared part once, in the cited one. */
+function withoutRepeats(passages, cited) {
+  const out = passages.map((p) => p.text.trim());
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i - 1], b = out[i];
+    let n = Math.min(a.length, b.length, 1200);
+    while (n >= 40 && a.slice(-n) !== b.slice(0, n)) n--;
+    if (n < 40) continue;
+    if (cited.has(passages[i].chunk_id) && !cited.has(passages[i - 1].chunk_id)) out[i - 1] = a.slice(0, -n).trimEnd();
+    else out[i] = b.slice(n).trimStart();
+  }
+  return out;
+}
+
+/* Marks the lines of a cited passage that share the most words with the claim. */
+const words = (s) => new Set((s.toLowerCase().match(/[a-z0-9][a-z0-9._%\-]*[a-z0-9%]|\d/g) || []).filter((w) => w.length > 3 || /\d/.test(w)));
+function highlight(node, text, claim) {
+  const want = words(claim);
+  const lines = text.match(/[^\n]*?(?:[.!?](?=\s)|\n|$)\s*/g).filter((x) => x);
+  const scores = lines.map((l) => { const w = words(l); let n = 0; want.forEach((x) => (n += w.has(x) ? (/\d/.test(x) ? 2 : 1) : 0)); return n; });
+  const best = Math.max(...scores);
+  lines.forEach((l, i) => {
+    const trimmed = l.trimEnd();
+    if (best >= 2 && scores[i] >= best * 0.7) node.append(el("mark", { textContent: trimmed }), l.slice(trimmed.length));
+    else node.append(l);
+  });
+}
+
+function grow() { const q = $("q"); q.style.height = "auto"; q.style.height = q.scrollHeight + "px"; }
+$("q").addEventListener("input", grow);
+addEventListener("resize", grow);
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
+$("form").addEventListener("submit", (e) => { e.preventDefault(); ask($("q").value); });
+start().catch(() => message("The page couldn't load its setup.", "Check that the server is still running, then reload."));
+</script>
+</body>
+</html>
